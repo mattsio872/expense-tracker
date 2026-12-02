@@ -816,14 +816,14 @@ monkeyPatch.addEventListener('click', function () {
 let pokerChipPopped = false;
 
 // Does the poker chip fit beside a ticket's big number? Not if the number had to shrink, and
-// only with at least 6px between the number's end and where the chip starts (the chip is 66px
+// only with at least 14px between the number's end and where the chip starts (the chip is 66px
 // wide, 12px inside the ticket's 2px border). Used by the home ticket and the recap's.
 function chipFits(numberEl) {
   const box = numberEl.parentElement;
   if (box.classList.contains('is-medium') || box.classList.contains('is-small')) return false;
   const ticket = numberEl.closest('.lightbox').getBoundingClientRect();
   const chipLeft = ticket.right - 2 - 12 - 66;
-  return numberEl.getBoundingClientRect().right + 6 <= chipLeft;
+  return numberEl.getBoundingClientRect().right + 14 <= chipLeft; // 14px: the chip is tilted and serif digits overhang a little
 }
 
 function updatePokerChip(underBudget) {

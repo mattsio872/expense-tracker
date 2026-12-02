@@ -1569,12 +1569,31 @@ button.motto {
   color: var(--danger);
 }
 
+/* Under the ticket: "This month's recap" and "Backup & settings" side by side (on the narrowest
+   phones they wrap onto two lines), and the backup reminder under them when it shows */
+.quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: var(--space-3);
+  margin-top: -6px; /* a little closer to the ticket than the usual 20px gap */
+}
+
+/* Slim sides so both fit on one line even on a 320px phone (still 44px tall to tap) */
+.quick-links .settings-link {
+  padding: 0 var(--space-1);
+}
+
+.quick-links .backup-reminder {
+  flex-basis: 100%;
+}
+
 /* "Backup & settings": a quiet, underlined text button, still finger-sized */
 .settings-link {
   display: block;
   min-height: var(--tap);
-  margin: 0 auto var(--space-2);
-  padding: 0 var(--space-3);
+  margin: 0;
+  padding: 0 var(--space-2);
   font: inherit;
   font-size: 0.9375rem;
   font-weight: 600;

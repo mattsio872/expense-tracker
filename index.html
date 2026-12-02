@@ -27,11 +27,11 @@
   <!-- iPhones use these instead of the manifest's icons and name on the home screen -->
   <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="Matt's Club">
-  <!-- "?v=24" is a version number. Browsers (and the service worker, sw.js) keep saved copies of
+  <!-- "?v=25" is a version number. Browsers (and the service worker, sw.js) keep saved copies of
        style.css and app.js, so after changing either file, add 1 here, on the app.js link below,
        AND to VERSION in sw.js. The new number makes it a new address, so the new file is downloaded
        instead of mixing new HTML with old CSS/JS. -->
-  <link rel="stylesheet" href="style.css?v=24">
+  <link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
   <header class="app-header">
@@ -105,6 +105,17 @@
       </div>
     </section>
 
+    <!-- Right under the ticket, so they're a short scroll away however long the list gets -->
+    <nav class="quick-links" aria-label="More">
+      <!-- Opens the recap for the month the screen shows (pick a month with the pennant). The
+           recap also opens by itself once, at the start of each month, for the month before. -->
+      <button type="button" id="recap-btn" class="settings-link">This month’s recap</button>
+      <!-- Opens the settings sheet (monthly budget + CSV backup) -->
+      <button type="button" id="settings-btn" class="settings-link">Backup &amp; settings</button>
+      <!-- "Last backup 34 days ago · 12 new expenses": only when a backup is overdue -->
+      <p id="backup-reminder" class="backup-reminder" hidden></p>
+    </nav>
+
     <!-- "Now spinning": the month's biggest categories as slices of a record's label, with a
          legend beside it. Tapping a category in the legend shows only that category in the list.
          app.js draws the label and builds the legend (still id="cones" from the earlier design). -->
@@ -154,13 +165,6 @@
 
   <!-- Shows whether the app is saved for offline use, e.g. "✓ Ready to use offline" -->
   <footer class="app-footer">
-    <!-- "Last backup 34 days ago · 12 new expenses": only when a backup is overdue -->
-    <p id="backup-reminder" class="backup-reminder" hidden></p>
-    <!-- Opens the recap for the month the screen shows (pick a month with the pennant). The
-         recap also opens by itself once, at the start of each month, for the month before. -->
-    <button type="button" id="recap-btn" class="settings-link">This month’s recap</button>
-    <!-- Opens the settings sheet (monthly budget + CSV backup) -->
-    <button type="button" id="settings-btn" class="settings-link">Backup &amp; settings</button>
     <p id="offline-status" class="offline-status" aria-live="polite"></p>
   </footer>
 
@@ -469,6 +473,6 @@
   </div>
 
   <!-- "defer" = run the script after the HTML above has loaded -->
-  <script src="app.js?v=24" defer></script>
+  <script src="app.js?v=25" defer></script>
 </body>
 </html>
