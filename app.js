@@ -125,6 +125,8 @@ const holdingRate = document.getElementById('holding-rate');
 const holdingRateField = document.getElementById('holding-rate-field');
 const holdingRateError = document.getElementById('holding-rate-error');
 const holdingTaxed = document.getElementById('holding-taxed');
+const holdingMatures = document.getElementById('holding-matures');
+const holdingMaturesHint = document.getElementById('holding-matures-hint');
 const holdingExistingSection = document.getElementById('holding-existing-section');
 const holdingExisting = document.getElementById('holding-existing');
 const holdingExistingField = document.getElementById('holding-existing-field');
@@ -145,6 +147,33 @@ const holdingRemoveQuestion = document.getElementById('holding-remove-question')
 const holdingRemoveYes = document.getElementById('holding-remove-yes');
 const holdingRemoveNo = document.getElementById('holding-remove-no');
 const holdingSubmit = document.getElementById('holding-submit');
+const goalCard = document.getElementById('goal-card');
+const goalsBtn = document.getElementById('goals-btn');
+const goalsSheet = document.getElementById('goals-sheet');
+const goalsClose = document.getElementById('goals-close');
+const goalsList = document.getElementById('goals-list');
+const goalsEmpty = document.getElementById('goals-empty');
+const goalsAddBtn = document.getElementById('goals-add');
+const goalSheet = document.getElementById('goal-sheet');
+const goalForm = document.getElementById('goal-form');
+const goalTitle = document.getElementById('goal-title');
+const goalClose = document.getElementById('goal-close');
+const goalDetails = document.getElementById('goal-details');
+const goalNameInput = document.getElementById('goal-name');
+const goalNameError = document.getElementById('goal-name-error');
+const goalAmountLabel = document.getElementById('goal-amount-label');
+const goalAmountInput = document.getElementById('goal-amount');
+const goalAmountField = document.getElementById('goal-amount-field');
+const goalAmountHint = document.getElementById('goal-amount-hint');
+const goalAmountError = document.getElementById('goal-amount-error');
+const goalDeadlineInput = document.getElementById('goal-deadline');
+const goalSubmit = document.getElementById('goal-submit');
+const goalRemoveArea = document.getElementById('goal-remove-area');
+const goalRemoveBtn = document.getElementById('goal-remove');
+const goalRemoveConfirm = document.getElementById('goal-remove-confirm');
+const goalRemoveYes = document.getElementById('goal-remove-yes');
+const goalRemoveNo = document.getElementById('goal-remove-no');
+const recapGoal = document.getElementById('recap-goal');
 
 // ===== 2. The categories: ONE list per type (the chips, the cones and CSV import all use them) =====
 const CATEGORIES = ['Food', 'Transport', 'Bills', 'Shopping', 'Health', 'Nights out', 'School', 'Other'];
@@ -331,7 +360,8 @@ function saveBudget(value) {
 
 // ===== 2c. Holdings: money that's still yours, but not cash (a bank, MP2, bonds, a fund) =====
 // Each holding looks like:
-//   { id, name, kind, rate, taxed, created, existing, actual, closed }
+//   { id, name, kind, rate, taxed, created, existing, actual, closed, matures }
+// - matures: the day it can be taken out without losing interest (MP2: 5 years), or null.
 // - kind: one of HOLDING_KINDS. rate: % a year (7.12). taxed: true = 20% of the interest is withheld.
 // - created: the day it was added. existing: what was already in it then (not taken from cash).
 // - actual: the last real value you typed in { value, date, time }, or null. The estimate grows
@@ -369,6 +399,8 @@ function cleanHolding(data) {
     existing: Number.isFinite(existing) && existing >= 0 ? existing : 0,
     actual,
     closed: Boolean(data.closed),
+    // When it can be taken out without losing interest ("YYYY-MM-DD"), or null (any time)
+    matures: /^\d{4}-\d{2}-\d{2}$/.test(String(data.matures ?? '')) ? String(data.matures) : null,
   };
 }
 
@@ -389,6 +421,61 @@ function saveHoldings(value) {
   } catch (error) {
     showToast("Can't save on this browser");
     console.warn('Could not save holdings:', error);
+  }
+}
+
+// ===== 2d. Goals: a target to reach, and whether you're on track =====
+// Each goal looks like:
+//   { id, name, kind, amount, measure, start, created, deadline, reached, celebrated }
+// - kind 'reach': get to `amount` ("₱60,000"). kind 'add': gain `amount` on top of `start`
+//   ("+₱10,000"), where start is what the measure was on the day the goal was made.
+// - measure: what counts: 'networth' (cash + holdings), 'invested' (holdings only) or 'cash'.
+// - deadline: "YYYY-MM-DD" or null. reached: the day it was first reached, or null.
+// - celebrated: the disco ball has been shown for it (once).
+const GOALS_KEY = 'goals';
+const GOAL_MEASURES = { networth: 'Net worth', invested: 'Invested only', cash: 'Cash only' };
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function cleanGoal(data) {
+  if (!data || typeof data !== 'object') return null;
+  const id = String(data.id ?? '');
+  const name = String(data.name ?? '').trim().slice(0, 40);
+  const amount = Number(data.amount);
+  const start = Number(data.start);
+  const created = String(data.created ?? '');
+  if (!/^[\w-]{1,40}$/.test(id) || !name || !(amount > 0) || !DATE_RE.test(created)) return null;
+  const deadline = DATE_RE.test(String(data.deadline ?? '')) ? String(data.deadline) : null;
+  const reached = DATE_RE.test(String(data.reached ?? '')) ? String(data.reached) : null;
+  return {
+    id,
+    name,
+    kind: data.kind === 'add' ? 'add' : 'reach',
+    amount: Math.round(amount * 100) / 100,
+    measure: GOAL_MEASURES[data.measure] ? data.measure : 'networth',
+    start: Number.isFinite(start) ? start : 0,
+    created,
+    deadline,
+    reached,
+    celebrated: Boolean(data.celebrated),
+  };
+}
+
+function loadGoals() {
+  try {
+    const data = JSON.parse(localStorage.getItem(GOALS_KEY));
+    return Array.isArray(data) ? data.map(cleanGoal).filter(Boolean) : [];
+  } catch (error) {
+    console.warn('Could not load saved goals:', error);
+    return [];
+  }
+}
+
+function saveGoals(value) {
+  try {
+    localStorage.setItem(GOALS_KEY, JSON.stringify(value));
+  } catch (error) {
+    showToast("Can't save on this browser");
+    console.warn('Could not save goals:', error);
   }
 }
 
@@ -415,6 +502,9 @@ let opening = loadOpening();
 
 // Your holdings (see 2c)
 let holdings = loadHoldings();
+
+// Your goals (see 2d)
+let goals = loadGoals();
 
 // ===== 4. Helpers =====
 
@@ -614,6 +704,164 @@ function heldText(holding) {
   const years = Math.floor(months / 12);
   const rest = months % 12;
   return rest ? `Held ${years} yr ${rest} mo` : `Held ${years} ${years === 1 ? 'year' : 'years'}`;
+}
+
+// Is the holding still locked on this date? (It has a maturity date that hasn't come yet)
+function isLocked(holding, onDate) {
+  return Boolean(holding.matures) && holding.matures > onDate;
+}
+
+// "2032-01-15" -> "Jan 2032"
+function monthYear(dateString) {
+  const [year, month] = dateString.split('-').map(Number);
+  return new Date(year, month - 1, 1).toLocaleDateString('en-PH', { month: 'short', year: 'numeric' });
+}
+
+// "Matures Jan 2032", "Matured", or '' (no maturity date)
+function maturesText(holding) {
+  if (!holding.matures) return '';
+  return isLocked(holding, todayString()) ? `Matures ${monthYear(holding.matures)}` : 'Matured';
+}
+
+// A date n years later: "2027-01-15" + 5 -> "2032-01-15" (Feb 29 becomes Feb 28)
+function addYears(dateString, years) {
+  const [year, month, day] = dateString.split('-').map(Number);
+  const target = new Date(year + years, month - 1, day);
+  if (target.getMonth() !== month - 1) target.setDate(0); // Feb 29 in a non-leap year
+  return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(target.getDate()).padStart(2, '0')}`;
+}
+
+// ----- Goals: progress, pace and the estimated finish -----
+
+const DAYS_PER_MONTH = 365 / 12; // 30.4: an average month, for "per month" maths
+
+// Your cash at the end of a day: the opening amount plus every entry up to that date
+function cashOn(date) {
+  return expenses
+    .filter((e) => e.date <= date)
+    .reduce((sum, e) => sum + signedAmount(e), opening ? opening.amount : 0);
+}
+
+// What a goal's measure was on a date: cash, holdings, or both
+function measureAt(measure, date) {
+  if (measure === 'cash') return cashOn(date);
+  if (measure === 'invested') return investedAt(date);
+  return cashOn(date) + investedAt(date);
+}
+
+// A date `days` days from another: "2026-12-02" + 30 -> "2027-01-01"
+function addDays(dateString, days) {
+  const [year, month, day] = dateString.split('-').map(Number);
+  const date = new Date(year, month - 1, day + Math.round(days));
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+// The first day the app has anything about your money: the opening balance, an entry, a holding
+function firstDataDate() {
+  const dates = [...expenses.map((e) => e.date), ...holdings.map((h) => h.created)];
+  if (opening?.date) dates.push(opening.date);
+  return dates.length ? dates.sort()[0] : null;
+}
+
+const PACE_WINDOW_DAYS = 91; // about 3 months
+const PACE_MIN_DAYS = 14;    // less than 2 weeks of data is too little to guess from
+
+// How much the measure grew per month lately: over the last 3 months, or since your first data
+// if that's shorter. Moving money into a holding doesn't count for net worth (it's the same
+// money); interest it earns does. Returns { perMonth, from }, or null with under 2 weeks of data.
+function goalPace(measure) {
+  const today = todayString();
+  const first = firstDataDate();
+  if (!first) return null;
+  const windowStart = addDays(today, -PACE_WINDOW_DAYS);
+  const from = first > windowStart ? first : windowStart;
+  const days = daysBetween(from, today);
+  if (days < PACE_MIN_DAYS) return null;
+  const change = measureAt(measure, today) - measureAt(measure, from);
+  return { perMonth: (change / days) * DAYS_PER_MONTH, from, short: from !== windowStart };
+}
+
+// How far along a goal is: { done, of } in pesos.
+// Reach ₱60,000: done = where you are now. Add +₱10,000: done = how much it's grown since the start.
+function goalProgress(goal, date = todayString()) {
+  const now = measureAt(goal.measure, date);
+  return goal.kind === 'add'
+    ? { done: now - goal.start, of: goal.amount }
+    : { done: now, of: goal.amount };
+}
+
+// "early March", "mid-March", "late March" (with the year when it isn't this year)
+function whenText(dateString) {
+  const [year, month, day] = dateString.split('-').map(Number);
+  const name = new Date(year, month - 1, 1).toLocaleDateString('en-PH', { month: 'long' });
+  const part = day <= 10 ? 'early ' : day <= 20 ? 'mid-' : 'late ';
+  return `${part}${name}${year === new Date().getFullYear() ? '' : ` ${year}`}`;
+}
+
+// "Apr 30" (with the year when it isn't this year)
+function shortDate(dateString) {
+  const [year, month, day] = dateString.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString('en-PH', {
+    month: 'short', day: 'numeric', year: year === new Date().getFullYear() ? undefined : 'numeric',
+  });
+}
+
+// Everything the screens say about a goal, worked out in one place
+function goalStatus(goal) {
+  const today = todayString();
+  const { done, of } = goalProgress(goal);
+  const remaining = Math.max(of - done, 0);
+  const percent = goal.reached ? 1 : of > 0 ? Math.min(Math.max(done / of, 0), 1) : 0;
+  const pace = goalPace(goal.measure);
+  const perMonth = pace ? pace.perMonth : null;
+
+  // At this pace, when will it be done? (Not if the pace is flat or going down, or 10+ years away)
+  let finish = null;
+  if (remaining > 0 && perMonth > 0) {
+    const days = (remaining / perMonth) * DAYS_PER_MONTH;
+    if (days <= 3650) finish = addDays(today, Math.max(days, 1));
+  }
+
+  const status = { done, of, remaining, percent, pace, perMonth, finish, reached: goal.reached };
+  if (goal.deadline) {
+    status.deadlinePassed = goal.deadline < today;
+    const monthsLeft = Math.max(daysBetween(today, goal.deadline), 1) / DAYS_PER_MONTH;
+    status.needPerMonth = remaining / monthsLeft;
+    status.onTrack = remaining <= 0 || (perMonth !== null && perMonth * monthsLeft >= remaining);
+    status.behindBy = perMonth === null ? null : Math.max(remaining - Math.max(perMonth, 0) * monthsLeft, 0);
+
+    // Money that counts toward the goal but is locked past the deadline (e.g. MP2 until 2032)
+    if (goal.measure !== 'cash') {
+      const lockedOnes = holdings.filter((h) => !h.closed && h.matures && h.matures > goal.deadline);
+      const locked = lockedOnes.reduce((sum, h) => sum + holdingValue(h, today), 0);
+      if (locked >= 1) {
+        status.lockedNote = lockedOnes.length === 1
+          ? `${formatBalance(locked)} of this is in ${lockedOnes[0].name} until ${monthYear(lockedOnes[0].matures)}.`
+          : `${formatBalance(locked)} of this is in holdings that mature after ${shortDate(goal.deadline)}.`;
+      }
+    }
+  }
+  return status;
+}
+
+// The goal's one-line summary, for the home card and the Goals list:
+// "On track · mid-March", "Behind by ₱1,200", "At this pace: late June", "Reached Mar 14"…
+function goalLine(goal, status = goalStatus(goal)) {
+  if (status.reached) return `Reached ${shortDate(status.reached)}`;
+  const toGo = `${formatBalance(status.remaining)} to go`;
+  if (status.deadlinePassed) return `Deadline passed · ${toGo}`;
+  if (status.perMonth === null) return `${toGo} · your pace shows after 2 weeks`;
+  if (goal.deadline) {
+    if (status.onTrack) return status.finish ? `On track · ${whenText(status.finish)}` : 'On track';
+    return `Behind by ${formatBalance(status.behindBy)}`;
+  }
+  if (status.finish) return `At this pace: ${whenText(status.finish)}`;
+  return status.perMonth > 0 ? `${toGo} · 10+ years at this pace` : `${toGo} · not at this pace`;
+}
+
+// "₱3,200 of ₱10,000"
+function goalAmounts(status) {
+  return `${formatBalance(Math.max(status.done, 0))} of ${formatBalance(status.of)}`;
 }
 
 // "7.12% a year", "6% a year · 20% tax"
@@ -842,6 +1090,10 @@ function renderList() {
   renderBackupStatus();
   // Any change can move a holding's value (a transfer, an import), so the Holdings sheet too
   renderHoldings();
+  // ...and a goal's progress (mark the reached ones first, so the card moves on to the next)
+  checkGoals();
+  renderGoalCard();
+  renderGoals();
 }
 
 // One row (an expense or income). The whole row is one button: tap it to edit (or delete) in the sheet.
@@ -1300,9 +1552,14 @@ function renderSpeakerPanel(monthExpenses) {
 //   2027-01-05,transfer,Transfer,10000.00,,1798…-cd34,1798…-ab12,in,,,,,,
 // For a holding, date = when it was added and amount = what was already in it then.
 // actual_time = when the actual value was typed (milliseconds since 1970).
+// matures = a holding's maturity date (empty = none).
+// A goal row: date = when it was set, category = what counts (networth, invested, cash),
+// amount = the target or the amount to add, note = its name, plus goal_kind (add or reach),
+// goal_start (the number it counts from), deadline and reached.
 
 const CSV_COLUMNS = ['date', 'type', 'category', 'amount', 'note', 'id',
-  'holding', 'direction', 'rate', 'taxed', 'actual', 'actual_date', 'actual_time', 'closed'];
+  'holding', 'direction', 'rate', 'taxed', 'actual', 'actual_date', 'actual_time', 'closed',
+  'matures', 'goal_kind', 'goal_start', 'deadline', 'reached'];
 
 // Makes one value safe to put in a CSV cell.
 function csvCell(value) {
@@ -1333,21 +1590,26 @@ function expensesToCsv(list, withOpening) {
   // The amount is a plain number with 2 decimals (no ₱, no commas) so spreadsheets can add it up.
   // It skips csvCell: it's a number we wrote ourselves, and csvCell would put a ' before a minus.
   if (withOpening && opening) {
-    lines.push([csvCell(opening.date), 'opening', '', opening.amount.toFixed(2), '', '', ...empty(8)].join(','));
+    lines.push([csvCell(opening.date), 'opening', '', opening.amount.toFixed(2), '', '', ...empty(13)].join(','));
   }
   if (withOpening) {
     for (const h of holdings) {
       lines.push([csvCell(h.created), 'holding', csvCell(h.kind), h.existing.toFixed(2), csvCell(h.name),
         csvCell(h.id), '', '', String(h.rate), h.taxed ? 'yes' : 'no',
         h.actual ? h.actual.value.toFixed(2) : '', h.actual ? csvCell(h.actual.date) : '',
-        h.actual?.time ? String(h.actual.time) : '', h.closed ? 'yes' : 'no'].join(','));
+        h.actual?.time ? String(h.actual.time) : '', h.closed ? 'yes' : 'no',
+        h.matures ? csvCell(h.matures) : '', ...empty(4)].join(','));
+    }
+    for (const g of goals) {
+      lines.push([csvCell(g.created), 'goal', g.measure, g.amount.toFixed(2), csvCell(g.name), csvCell(g.id),
+        ...empty(8), '', g.kind, g.start.toFixed(2), g.deadline ?? '', g.reached ?? ''].join(','));
     }
   }
   for (const e of rows) {
     const transfer = e.type === 'transfer';
     lines.push([csvCell(e.date), csvCell(e.type), csvCell(e.category), e.amount.toFixed(2),
       csvCell(e.note), csvCell(e.id), transfer ? csvCell(e.holding) : '', transfer ? e.direction : '',
-      ...empty(6)].join(','));
+      ...empty(11)].join(','));
   }
   // \r\n line endings are what Excel expects
   return lines.join('\r\n') + '\r\n';
@@ -1559,6 +1821,7 @@ async function readImportFile(file) {
   let otherCount = 0;
   let fileOpening = null; // the "opening" row, if the file has one
   const fileHoldings = []; // the "holding" rows
+  const fileGoals = []; // the "goal" rows
   const yes = (text) => ['yes', 'true', '1'].includes(text.trim().toLowerCase());
 
   rows.slice(1).forEach((cells, index) => {
@@ -1593,10 +1856,32 @@ async function readImportFile(file) {
           ? { value: actualValue, date: actualDate, time: Number(cell('actual_time').trim()) || undefined }
           : null,
         closed: yes(cell('closed')),
+        matures: parseImportDate(cell('matures')),
       });
       if (!holding || seenIds.has(holding.id)) { problems.push(`Row ${rowNumber}: not a valid holding, skipped.`); return; }
       seenIds.add(holding.id);
       fileHoldings.push(holding);
+      return;
+    }
+    if (typeText === 'goal') {
+      let name = cell('note');
+      if (/^'[=+-@]/.test(name)) name = name.slice(1);
+      const reached = parseImportDate(cell('reached'));
+      const goal = cleanGoal({
+        id: cell('id').trim(),
+        name,
+        kind: cell('goal_kind').trim().toLowerCase(),
+        amount: parseImportAmount(cell('amount')),
+        measure: cell('category').trim().toLowerCase(),
+        start: parseImportSignedAmount(cell('goal_start')) ?? 0,
+        created: date,
+        deadline: parseImportDate(cell('deadline')),
+        reached,
+        celebrated: Boolean(reached), // no disco ball again for a goal reached before the backup
+      });
+      if (!goal || seenIds.has(goal.id)) { problems.push(`Row ${rowNumber}: not a valid goal, skipped.`); return; }
+      seenIds.add(goal.id);
+      fileGoals.push(goal);
       return;
     }
     const type = typeText === '' ? 'expense' : typeText;
@@ -1653,7 +1938,7 @@ async function readImportFile(file) {
     return false;
   }).map(({ rowNumber, ...entry }) => entry); // rowNumber was only needed for that message
 
-  return { fileName: file.name, items: checked, problems, otherCount, opening: fileOpening, holdings: fileHoldings };
+  return { fileName: file.name, items: checked, problems, otherCount, opening: fileOpening, holdings: fileHoldings, goals: fileGoals };
 }
 
 // Shows what was found in the file and the choices
@@ -1667,8 +1952,11 @@ function showImportPreview(result) {
   const alreadyCount = result.items.length - newCount;
   const fileHoldings = result.holdings ?? [];
   const newHoldings = fileHoldings.filter((h) => !findHolding(h.id)).length;
+  const fileGoals = result.goals ?? [];
+  const newGoals = fileGoals.filter((g) => !goals.some((mine) => mine.id === g.id)).length;
+  const nothing = result.items.length === 0 && fileHoldings.length === 0 && fileGoals.length === 0;
 
-  if (result.items.length === 0 && !result.opening && fileHoldings.length === 0) {
+  if (nothing && !result.opening) {
     importSummary.textContent = `Couldn't import anything from ${result.fileName}.`;
   } else {
     let summary = `${result.fileName}: found ${countLabel(result.items.length)} ` +
@@ -1676,6 +1964,9 @@ function showImportPreview(result) {
     if (fileHoldings.length) {
       summary += ` It has ${fileHoldings.length === 1 ? '1 holding' : `${fileHoldings.length} holdings`}` +
         ` (${newHoldings} new).`;
+    }
+    if (fileGoals.length) {
+      summary += ` It has ${fileGoals.length === 1 ? '1 goal' : `${fileGoals.length} goals`} (${newGoals} new).`;
     }
     if (result.otherCount > 0) summary += ` ${result.otherCount} with an unknown category will be filed under Other.`;
     if (result.opening) summary += ' It also has an opening balance, which "Replace all" restores.';
@@ -1693,12 +1984,11 @@ function showImportPreview(result) {
   }
 
   // Only offer the choices that make sense
-  importMergeBtn.hidden = result.items.length === 0 && fileHoldings.length === 0;
-  importMergeBtn.disabled = newCount === 0 && newHoldings === 0;
-  importMergeBtn.textContent = newCount === 0 && newHoldings === 0
-    ? 'Nothing new to add'
-    : `Add ${newCount + newHoldings} new`;
-  importReplaceBtn.hidden = result.items.length === 0 && !result.opening && fileHoldings.length === 0;
+  const newTotal = newCount + newHoldings + newGoals;
+  importMergeBtn.hidden = nothing;
+  importMergeBtn.disabled = newTotal === 0;
+  importMergeBtn.textContent = newTotal === 0 ? 'Nothing new to add' : `Add ${newTotal} new`;
+  importReplaceBtn.hidden = nothing && !result.opening;
   importReplaceBtn.textContent = 'Replace all';
   importReplaceBtn.className = 'btn btn-danger';
   replaceArmed = false;
@@ -1730,6 +2020,7 @@ function applyImport(mode) {
   if (!pendingImport) return;
   const { items } = pendingImport;
   const fileHoldings = pendingImport.holdings ?? [];
+  const fileGoals = pendingImport.goals ?? [];
   let message;
 
   if (mode === 'merge') {
@@ -1740,9 +2031,14 @@ function applyImport(mode) {
     holdings = holdings.concat(newHoldings);
     message = `Added ${countLabel(newOnes.length)} from the file.`;
     if (newHoldings.length) message += ` Added ${newHoldings.length === 1 ? '1 holding' : `${newHoldings.length} holdings`}.`;
+    const newGoals = fileGoals.filter((g) => !goals.some((mine) => mine.id === g.id));
+    goals = goals.concat(newGoals);
+    if (newGoals.length) message += ` Added ${newGoals.length === 1 ? '1 goal' : `${newGoals.length} goals`}.`;
   } else {
     // A full backup (or any file with holdings) brings its holdings; otherwise yours stay
     if (fileHoldings.length || pendingImport.opening) holdings = fileHoldings;
+    // ...and its goals (an older backup without any leaves yours alone)
+    if (fileGoals.length) goals = fileGoals;
     // Transfers whose holding is gone now can't be shown, so they're left out
     const ids = new Set(holdings.map((h) => h.id));
     expenses = items.filter((e) => e.type !== 'transfer' || ids.has(e.holding));
@@ -1755,6 +2051,7 @@ function applyImport(mode) {
   }
 
   saveHoldings(holdings);
+  saveGoals(goals);
   saveExpenses(expenses); // same pattern as always: change, save, redraw
   renderList();
   closeImportPreview();
@@ -1931,7 +2228,13 @@ function updateMoveWarning() {
         if (original?.type === 'transfer' && original.holding === holding.id) {
           value += original.direction === 'out' ? original.amount : -original.amount;
         }
-        if (amount > value + 0.005) text = `That's more than its estimated value (${formatBalance(value)}).`;
+        const parts = [];
+        if (amount > value + 0.005) parts.push(`That's more than its estimated value (${formatBalance(value)}).`);
+        // Taking money out before the maturity date (by the transfer's own date)
+        if (isLocked(holding, dateInput.value || todayString())) {
+          parts.push(`It matures ${monthYear(holding.matures)}. Taking money out early may cost you part of the interest.`);
+        }
+        text = parts.join(' ');
       }
     } else {
       const cash = balanceAt(null) - (original ? signedAmount(original) : 0);
@@ -1950,6 +2253,7 @@ function setWhen(dateString) {
   else if (dateString === yesterdayString()) which = 'yesterday';
   form.elements.when.value = which;
   dateInput.hidden = which !== 'pick';
+  updateMoveWarning(); // "matures …" depends on the transfer's date
 }
 
 // "45 / 200" under the note: only shown from 180 characters on, red from 190.
@@ -2522,6 +2826,13 @@ function showRecap(month, fromLink = false) {
 
   // The disco ball only when the month went well: under budget, or (no budget) money kept
   const good = budget !== null ? spent <= budget : kept > 0;
+  recapGoalLine(month);
+  openRecap(good, budget !== null && spent <= budget);
+}
+
+// Opens the recap ticket (a month's, or a goal reached) and plays the ball and the flecks
+// when `good`. `chip`: show the poker chip if there's room.
+function openRecap(good, chip) {
   disco.hidden = !good;
   recap.classList.toggle('has-ball', good);
   flecks.innerHTML = '';
@@ -2537,7 +2848,7 @@ function showRecap(month, fromLink = false) {
     if (box.scrollWidth <= box.clientWidth) break;
   }
   // The poker chip on the recap's ticket: under budget, and room beside "Kept"
-  recapChip.hidden = !(budget !== null && spent <= budget && chipFits(recapKept));
+  recapChip.hidden = !(chip && chipFits(recapKept));
 
   if (prefersReducedMotion()) return; // the ball just hangs there; no drop, no flecks, no rise
 
@@ -2559,6 +2870,38 @@ function showRecap(month, fromLink = false) {
     { duration: 900, easing: 'cubic-bezier(.3, .7, .3, 1)', fill: 'backwards' }
   );
   throwFlecks();
+}
+
+// "+₱2,400 toward Emergency fund" on a month's recap: how much the first goal's number moved
+// that month (the first one not reached yet, or else the first one)
+function recapGoalLine(month) {
+  const goal = goals.find((g) => !g.reached) ?? goals[0];
+  recapGoal.hidden = !goal;
+  if (!goal) return;
+  const today = todayString();
+  const end = endOfMonth(month) < today ? endOfMonth(month) : today;
+  const change = measureAt(goal.measure, end) - measureAt(goal.measure, addDays(`${month}-01`, -1));
+  recapGoal.textContent = change >= 0
+    ? `${formatGain(change)} toward ${goal.name}`
+    : `${formatGain(change)} on ${goal.name} this month`;
+}
+
+// A goal reached: the recap ticket with the goal on it, and the disco ball
+function showGoalReached(goal) {
+  recapOpener = null;
+  const { of } = goalProgress(goal);
+  recapTitle.textContent = 'Goal reached.';
+  recapSubtitle.textContent = goal.name;
+  recapBand.textContent = '★ GOAL REACHED ★';
+  recapTicket.setAttribute('aria-label', `Goal reached: ${goal.name}`);
+  recapKeptLabel.textContent = goal.kind === 'add' ? 'Added' : GOAL_MEASURES[goal.measure];
+  recapKept.textContent = formatWholePeso(of);
+  recapBudget.hidden = true;
+  recapSums.textContent = `Set ${shortDate(goal.created)} · reached ${shortDate(goal.reached)}`;
+  recapGoal.hidden = true;
+  recapMotto.textContent = todaysMotto();
+  recapStart.textContent = 'Back to the books';
+  openRecap(true, false);
 }
 
 // 14 specks of light fly out from the ball once and fade: random sizes, colours and directions
@@ -2595,6 +2938,7 @@ recap.addEventListener('close', function () {
   flecks.innerHTML = '';
   // Back to where you came from: the footer link if you opened it, otherwise the Add button
   (recapOpener ?? addBtn).focus({ preventScroll: true });
+  celebrateLater(); // a goal reached while the month's recap was up
 });
 
 // The recap link in the footer: the recap for the month the screen shows (pick another month
@@ -2646,6 +2990,12 @@ function renderHoldings() {
       makeElement('span', '', `Put in ${formatBalance(putIn)} · Gain ${formatGain(invested - putIn)}`),
       makeElement('span', '', `Cash ${formatBalance(cash)} · Net worth ${formatBalance(cash + invested)}`)
     );
+    // Only when something is locked: how much you could take out today, and how much you can't yet
+    const locked = open.filter((h) => isLocked(h, today)).reduce((sum, h) => sum + holdingValue(h, today), 0);
+    if (locked >= 1) {
+      lines.append(makeElement('span', '',
+        `Available ${formatBalance(invested - locked)} · Locked ${formatBalance(locked)}`));
+    }
     holdingsSummary.append(top, lines);
   }
 
@@ -2664,7 +3014,7 @@ function renderHoldings() {
     info.append(
       makeElement('span', 'expense-title', holding.name),
       makeElement('span', 'expense-meta', `${holding.kind} · ${rateText(holding)}`),
-      makeElement('span', 'expense-meta', heldText(holding))
+      makeElement('span', 'expense-meta', [heldText(holding), maturesText(holding)].filter(Boolean).join(' · '))
     );
     const amounts = makeElement('span', 'holding-amounts', '');
     const valueLine = makeElement('span', 'holding-value-text', formatBalance(value));
@@ -2672,7 +3022,8 @@ function renderHoldings() {
     amounts.append(valueLine, makeElement('span', 'expense-meta', `${formatGain(gain)} gain`));
     button.append(info, amounts);
     button.setAttribute('aria-label',
-      `${holding.name}, ${holding.kind}, ${rateText(holding)}, ${lowerFirst(heldText(holding))}. ` +
+      `${holding.name}, ${holding.kind}, ${rateText(holding)}, ${lowerFirst(heldText(holding))}` +
+      `${holding.matures ? `, ${lowerFirst(maturesText(holding))}` : ''}. ` +
       `Estimated ${formatBalance(value)}, ${formatGain(gain)} gain. Edit`);
     item.append(button);
     holdingsList.append(item);
@@ -2761,7 +3112,7 @@ function renderHoldingDetails(holding) {
   holdingValueLine.append(
     makeElement('strong', '', `${formatBalance(value)} est.`),
     makeElement('span', '', ` · put in ${formatBalance(putIn)} · ${formatGain(value - putIn)} gain`),
-    makeElement('span', 'holding-held', heldText(holding))
+    makeElement('span', 'holding-held', [heldText(holding), maturesText(holding)].filter(Boolean).join(' · '))
   );
   holdingActual.placeholder = String(Math.round(value));
   holdingWithdrawBtn.hidden = value < 1;
@@ -2801,15 +3152,18 @@ function openHolding(id, opener) {
   holdingExistingSection.hidden = Boolean(h);
   holdingValueSection.hidden = !h;
   holdingRemoveArea.hidden = !h;
+  holdingMaturesHint.textContent = MATURES_HINT;
   if (h) {
     holdingNameInput.value = h.name;
     pickKind(h.kind);
     holdingRate.value = h.rate ? String(h.rate) : '';
     holdingTaxed.checked = h.taxed;
+    holdingMatures.value = h.matures ?? '';
     renderHoldingDetails(h);
   } else {
     pickKind('Bank');
     holdingTaxed.checked = TAXED_BY_DEFAULT.includes('Bank');
+    holdingMatures.value = '';
   }
 
   showSheet(holdingSheet);
@@ -2818,10 +3172,23 @@ function openHolding(id, opener) {
   else holdingNameInput.focus();
 }
 
-// A new holding: picking a kind sets the tax chip to what's usual for it (you can still change it)
+const MATURES_HINT = 'Leave it empty if you can take the money out any time.';
+// MP2 runs for 5 years from your first savings
+const MP2_YEARS = 5;
+
+// Picking a kind: a new holding gets the tax chip that's usual for it. Picking MP2 with no
+// maturity date yet suggests one, 5 years from the first money in (or today). You can change both.
 holdingKindChips.addEventListener('change', function (event) {
-  if (!editingHolding) holdingTaxed.checked = TAXED_BY_DEFAULT.includes(event.target.value);
+  const kind = event.target.value;
+  if (!editingHolding) holdingTaxed.checked = TAXED_BY_DEFAULT.includes(kind);
+  if (kind === 'MP2' && !holdingMatures.value) {
+    const since = (editingHolding && heldSince(editingHolding)) || todayString();
+    holdingMatures.value = addYears(since, MP2_YEARS);
+    holdingMaturesHint.textContent = 'Suggested: 5 years from your first savings in it. Change it if yours is different.';
+  }
 });
+
+holdingMatures.addEventListener('input', () => { holdingMaturesHint.textContent = MATURES_HINT; });
 
 function showHoldingError(field, input, error, show) {
   error.hidden = !show;
@@ -2845,7 +3212,7 @@ holdingForm.addEventListener('submit', function (event) {
   if (existingBad) { holdingExisting.focus(); return; }
 
   const kind = holdingForm.querySelector('input[name="kind"]:checked')?.value || 'Other';
-  const changes = { name, kind, rate, taxed: holdingTaxed.checked };
+  const changes = { name, kind, rate, taxed: holdingTaxed.checked, matures: holdingMatures.value || null };
   if (editingHolding) {
     holdings = holdings.map((h) => (h.id === editingHolding.id ? { ...h, ...changes } : h));
   } else {
@@ -2933,6 +3300,301 @@ holdingSheet.addEventListener('close', function () {
   if (holdingsSheet.open && !sheet.open) {
     (row || (opener?.isConnected ? opener : holdingsAddBtn)).focus({ preventScroll: true });
   }
+});
+
+// ===== 6i. Goals =====
+// The home card shows your first goal that isn't reached yet; the Goals sheet lists them all;
+// the goal sheet adds or edits one (on top of Goals), with the details when editing.
+
+// A thin bar with the goal's progress (the same look as the budget bar)
+function goalBar(percent) {
+  const track = makeElement('span', 'budget-track goal-track', '');
+  track.setAttribute('aria-hidden', 'true');
+  const fill = makeElement('span', 'budget-fill', '');
+  fill.style.width = `${Math.round(percent * 100)}%`;
+  track.append(fill);
+  return track;
+}
+
+// The home card: name and percent, the bar, one line. Hidden when every goal is reached (or none).
+function renderGoalCard() {
+  const goal = goals.find((g) => !g.reached);
+  goalCard.hidden = !goal;
+  if (!goal) return;
+  const status = goalStatus(goal);
+  const percent = `${Math.floor(status.percent * 100)}%`;
+  goalCard.textContent = '';
+  const top = makeElement('span', 'goal-card-top', '');
+  top.append(makeElement('span', 'goal-card-name', goal.name), makeElement('span', 'goal-card-pct', percent));
+  goalCard.append(top, goalBar(status.percent), makeElement('span', 'goal-card-line', goalLine(goal, status)));
+  goalCard.setAttribute('aria-label',
+    `Goal: ${goal.name}, ${percent}, ${goalAmounts(status)}. ${goalLine(goal, status)}. Open goals`);
+}
+
+function renderGoals() {
+  goalsList.innerHTML = '';
+  for (const goal of goals) {
+    const status = goalStatus(goal);
+    const item = makeElement('li', '', '');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'goal-row';
+    button.dataset.goal = goal.id;
+    const top = makeElement('span', 'goal-card-top', '');
+    top.append(
+      makeElement('span', 'goal-card-name', goal.name),
+      makeElement('span', 'goal-card-pct', `${Math.floor(status.percent * 100)}%`)
+    );
+    const meta = makeElement('span', 'expense-meta',
+      `${goalAmounts(status)} · ${GOAL_MEASURES[goal.measure].toLowerCase()}`);
+    button.append(top, goalBar(status.percent), meta, makeElement('span', 'goal-card-line', goalLine(goal, status)));
+    if (goal.reached) button.classList.add('is-reached');
+    button.setAttribute('aria-label',
+      `${goal.name}, ${goalAmounts(status)}, ${goalLine(goal, status)}. Edit`);
+    item.append(button);
+    goalsList.append(item);
+  }
+  goalsEmpty.hidden = goals.length > 0;
+}
+
+// The details at the top of the goal sheet when editing it
+function renderGoalDetails(goal) {
+  const status = goalStatus(goal);
+  goalDetails.textContent = '';
+  const top = makeElement('p', 'goal-details-top', '');
+  top.append(
+    makeElement('strong', '', formatBalance(Math.max(status.done, 0))),
+    makeElement('span', '', ` of ${formatBalance(status.of)} · ${Math.floor(status.percent * 100)}%`)
+  );
+  goalDetails.append(top, goalBar(status.percent));
+
+  const lines = [];
+  if (status.reached) {
+    lines.push(`Reached ${shortDate(status.reached)}. Nice.`);
+  } else {
+    if (status.pace) {
+      const since = status.pace.short ? `since ${shortDate(status.pace.from)}` : 'last 3 months';
+      lines.push(`Your pace: ${formatGain(status.perMonth)} a month (${since}).`);
+    } else {
+      lines.push('Your pace shows once the app has 2 weeks of your money to go on.');
+    }
+    if (goal.deadline && !status.deadlinePassed) {
+      lines.push(`Needs ${formatBalance(status.needPerMonth)} a month to make it by ${shortDate(goal.deadline)}.`);
+      if (status.perMonth !== null) {
+        lines.push(status.onTrack ? 'On track.' : `Behind by ${formatBalance(status.behindBy)} at this pace.`);
+      }
+    } else if (status.deadlinePassed) {
+      lines.push(`The deadline (${shortDate(goal.deadline)}) has passed. Change it, or keep going without one.`);
+    }
+    if (status.perMonth !== null) {
+      lines.push(status.finish ? `At this pace: ${whenText(status.finish)}.`
+        : status.perMonth > 0 ? 'At this pace: more than 10 years.' : 'Not at this pace.');
+    }
+    if (status.lockedNote) lines.push(status.lockedNote);
+  }
+  for (const line of lines) goalDetails.append(makeElement('p', 'goal-details-line', line));
+}
+
+// Marks goals reached the first time they get there, then shows the disco ball for one
+// (once each, and only when nothing else is open).
+function checkGoals() {
+  const today = todayString();
+  let changed = false;
+  goals = goals.map((g) => {
+    if (g.reached) return g;
+    const { done, of } = goalProgress(g);
+    if (done < of) return g;
+    changed = true;
+    return { ...g, reached: today };
+  });
+  if (changed) saveGoals(goals);
+  celebrateLater();
+}
+
+// The disco ball for a reached goal that hasn't had one, once nothing else is open
+function celebrateLater() {
+  const due = goals.find((g) => g.reached && !g.celebrated);
+  if (due) setTimeout(() => celebrateGoal(due.id), 450); // after a sheet has slid away
+}
+
+function celebrateGoal(id) {
+  const goal = goals.find((g) => g.id === id);
+  if (!goal || goal.celebrated) return;
+  if (document.querySelector('dialog[open]')) return; // try again after the next change
+  goals = goals.map((g) => (g.id === id ? { ...g, celebrated: true } : g));
+  saveGoals(goals);
+  showGoalReached(goal);
+}
+
+function openGoals() {
+  renderGoals();
+  showSheet(goalsSheet);
+  goalsSheet.focus();
+  goalsSheet.querySelector('.sheet-scroll').scrollTop = 0;
+}
+
+let goalsOpener = null;
+goalsBtn.addEventListener('click', function () {
+  goalsOpener = goalsBtn;
+  openGoals();
+});
+goalCard.addEventListener('click', function () {
+  goalsOpener = goalCard;
+  openGoals();
+});
+goalsClose.addEventListener('click', () => dismissSheet(goalsSheet));
+goalsSheet.addEventListener('close', function () {
+  celebrateLater();
+  (goalsOpener?.isConnected && !goalsOpener.hidden ? goalsOpener : goalsBtn).focus({ preventScroll: true });
+});
+goalsAddBtn.addEventListener('click', () => openGoal(null, goalsAddBtn));
+goalsList.addEventListener('click', function (event) {
+  const row = event.target.closest('button[data-goal]');
+  if (row) openGoal(row.dataset.goal, row);
+});
+
+// ----- The goal sheet -----
+let editingGoal = null;
+let goalOpener = null;
+
+function goalRadio(name) {
+  return goalForm.querySelector(`input[name="${name}"]:checked`)?.value;
+}
+
+function setGoalRadio(name, value) {
+  const radio = goalForm.querySelector(`input[name="${name}"][value="${value}"]`);
+  if (radio) radio.checked = true;
+}
+
+// The amount's label and hint follow the kind and what counts:
+// "Amount to add" + "Your net worth today: ₱43,835. The goal is ₱53,835."
+function updateGoalAmountHint() {
+  const kind = goalRadio('goal-kind');
+  const measure = goalRadio('goal-measure');
+  goalAmountLabel.textContent = kind === 'add' ? 'Amount to add' : 'Target amount';
+  const what = GOAL_MEASURES[measure] === 'Net worth' ? 'net worth' : measure === 'cash' ? 'cash' : 'invested money';
+  // An existing "add" goal counts from its own start; a new one from today
+  const now = measureAt(measure, todayString());
+  const start = editingGoal && editingGoal.kind === 'add' && kind === 'add' && editingGoal.measure === measure
+    ? editingGoal.start
+    : now;
+  const amount = parseAmount(goalAmountInput.value);
+  let hint = editingGoal && kind === 'add' && start !== now
+    ? `Your ${what} when you set it: ${formatBalance(start)}. Today: ${formatBalance(now)}.`
+    : `Your ${what} today: ${formatBalance(now)}.`;
+  if (amount !== null && kind === 'add') hint += ` The goal is ${formatBalance(start + amount)}.`;
+  if (amount !== null && kind === 'reach' && amount <= now) hint += " You're already there.";
+  goalAmountHint.textContent = hint;
+}
+
+function openGoal(id, opener) {
+  editingGoal = id ? goals.find((g) => g.id === id) : null;
+  goalOpener = opener;
+  goalForm.reset();
+  showHoldingError(null, goalNameInput, goalNameError, false);
+  showHoldingError(goalAmountField, goalAmountInput, goalAmountError, false);
+  goalRemoveConfirm.hidden = true;
+  goalRemoveBtn.hidden = false;
+
+  const g = editingGoal;
+  goalTitle.textContent = g ? 'Edit goal' : 'New goal';
+  goalSubmit.textContent = g ? 'Save changes' : 'Set goal';
+  goalRemoveArea.hidden = !g;
+  goalDetails.hidden = !g;
+  if (g) {
+    goalNameInput.value = g.name;
+    setGoalRadio('goal-kind', g.kind);
+    setGoalRadio('goal-measure', g.measure);
+    goalAmountInput.value = String(g.amount);
+    goalDeadlineInput.value = g.deadline ?? '';
+    renderGoalDetails(g);
+  }
+  updateGoalAmountHint();
+
+  showSheet(goalSheet);
+  goalSheet.querySelector('.sheet-scroll').scrollTop = 0;
+  if (g) goalSheet.focus();
+  else goalNameInput.focus();
+}
+
+goalForm.addEventListener('change', function (event) {
+  if (event.target.name === 'goal-kind' || event.target.name === 'goal-measure') updateGoalAmountHint();
+});
+goalAmountInput.addEventListener('input', function () {
+  if (!goalAmountError.hidden && parseAmount(goalAmountInput.value) !== null) {
+    showHoldingError(goalAmountField, goalAmountInput, goalAmountError, false);
+  }
+  updateGoalAmountHint();
+});
+
+goalForm.addEventListener('submit', function (event) {
+  event.preventDefault();
+  const name = goalNameInput.value.trim();
+  const amount = parseAmount(goalAmountInput.value);
+  showHoldingError(null, goalNameInput, goalNameError, !name);
+  showHoldingError(goalAmountField, goalAmountInput, goalAmountError, amount === null);
+  if (!name) { goalNameInput.focus(); return; }
+  if (amount === null) { goalAmountInput.focus(); return; }
+
+  const today = todayString();
+  const kind = goalRadio('goal-kind') === 'reach' ? 'reach' : 'add';
+  const measure = goalRadio('goal-measure') || 'networth';
+  const deadline = goalDeadlineInput.value || null;
+  let goal;
+  if (editingGoal) {
+    // Switching what counts (or switching to "add") restarts the count from today's number
+    const keepStart = editingGoal.kind === 'add' && kind === 'add' && editingGoal.measure === measure;
+    goal = {
+      ...editingGoal, name, kind, amount, measure, deadline,
+      start: keepStart ? editingGoal.start : measureAt(measure, today),
+    };
+    // A new target that isn't reached any more counts as not reached (and can be celebrated again)
+    const { done, of } = goalProgress(goal);
+    if (done < of) goal = { ...goal, reached: null, celebrated: false };
+    goals = goals.map((g) => (g.id === goal.id ? goal : g));
+  } else {
+    goal = {
+      id: makeId(), name, kind, amount, measure, deadline,
+      start: measureAt(measure, today), created: today, reached: null, celebrated: false,
+    };
+    // Already there ("reach ₱20,000" when you have ₱43,835): reached, but no disco ball for that
+    const { done, of } = goalProgress(goal);
+    if (done >= of) goal = { ...goal, reached: today, celebrated: true };
+    goals = goals.concat(goal);
+  }
+  saveGoals(goals);
+  const wasEditing = Boolean(editingGoal);
+  renderList();
+  dismissSheet(goalSheet);
+  showToast(wasEditing ? 'Changes saved' : goal.reached ? "Goal set. You're already there" : 'Goal set', { vinyl: true });
+});
+
+goalRemoveBtn.addEventListener('click', function () {
+  goalRemoveBtn.hidden = true;
+  goalRemoveConfirm.hidden = false;
+  goalRemoveNo.focus();
+});
+goalRemoveNo.addEventListener('click', function () {
+  goalRemoveConfirm.hidden = true;
+  goalRemoveBtn.hidden = false;
+  goalRemoveBtn.focus();
+});
+goalRemoveYes.addEventListener('click', function () {
+  goals = goals.filter((g) => g.id !== editingGoal.id);
+  saveGoals(goals);
+  goalOpener = goalsAddBtn; // its row is gone
+  renderList();
+  dismissSheet(goalSheet);
+  showToast('Goal deleted');
+});
+
+goalClose.addEventListener('click', () => dismissSheet(goalSheet));
+goalSheet.addEventListener('close', function () {
+  editingGoal = null;
+  const id = goalOpener?.dataset?.goal;
+  const row = id ? goalsList.querySelector(`button[data-goal="${CSS.escape(id)}"]`) : null;
+  if (goalsSheet.open) (row || goalsAddBtn).focus({ preventScroll: true });
+  goalOpener = null;
 });
 
 // ===== 7. Events: react to what the user does =====
@@ -3348,6 +4010,8 @@ setupSheet(settingsSheet);
 setupSheet(openingSheet);
 setupSheet(holdingsSheet);
 setupSheet(holdingSheet);
+setupSheet(goalsSheet);
+setupSheet(goalSheet);
 setupSwipeToDelete();
 askToKeepStorage();
 renderList();

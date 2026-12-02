@@ -557,7 +557,8 @@ h2 {
    6. Form fields (inside the add / edit sheet)
    ========================================================= */
 #expense-form,
-#holding-form {
+#holding-form,
+#goal-form {
   display: flex;
   flex-direction: column;
   min-height: 0; /* lets the fields area scroll inside the sheet */
@@ -1560,6 +1561,146 @@ input:checked:focus-visible + .chip {
 
 .holdings-note {
   margin-top: var(--space-4);
+}
+
+/* ----- Goals ----- */
+
+/* The slim home card under the ticket: name and percent, the bar, one line */
+.goal-card,
+.goal-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.goal-card {
+  min-height: var(--tap);
+  margin: -4px 0 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--ticket);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+}
+
+.goal-card[hidden] {
+  display: none;
+}
+
+.goal-card:active {
+  background: var(--paper);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .goal-card:hover {
+    border-color: var(--control-line);
+  }
+}
+
+.goal-card-top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.goal-card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.goal-card-pct {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-track {
+  display: block;
+  flex: none;
+  width: 100%;
+}
+
+.goal-track .budget-fill {
+  display: block; /* a span: without this its width is ignored */
+}
+
+.goal-card-line {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.goals-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.goals-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.goal-row {
+  gap: 4px;
+  padding: var(--space-3) 0;
+  background: none;
+  border: 0;
+}
+
+.goal-row .goal-track {
+  margin: 2px 0;
+}
+
+.goal-row:active {
+  background: var(--ticket);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .goal-row:hover {
+    background: var(--ticket);
+  }
+}
+
+/* The details at the top of the goal sheet when editing */
+.goal-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--ticket);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.goal-details[hidden] {
+  display: none;
+}
+
+.goal-details p {
+  margin: 0;
+}
+
+.goal-details-top {
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-details-top strong {
+  font-size: 1.25rem;
+}
+
+.goal-details-line {
+  font-size: 0.875rem;
+  color: var(--muted);
 }
 
 /* Holding sheet */

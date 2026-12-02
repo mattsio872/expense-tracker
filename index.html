@@ -31,7 +31,7 @@
        style.css and app.js, so after changing either file, add 1 here, on the app.js link below,
        AND to VERSION in sw.js. The new number makes it a new address, so the new file is downloaded
        instead of mixing new HTML with old CSS/JS. -->
-  <link rel="stylesheet" href="style.css?v=26">
+  <link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
   <header class="app-header">
@@ -108,6 +108,10 @@
       </div>
     </section>
 
+    <!-- Your first goal that isn't reached yet: its name, a bar and one line ("On track · mid-March").
+         Tapping it opens Goals. Only when you have one (app.js fills it in). -->
+    <button type="button" class="goal-card" id="goal-card" hidden></button>
+
     <!-- Right under the ticket, so they're a short scroll away however long the list gets -->
     <nav class="quick-links" aria-label="More">
       <!-- Opens the recap for the month the screen shows (pick a month with the pennant). The
@@ -115,6 +119,8 @@
       <button type="button" id="recap-btn" class="settings-link">This month’s recap</button>
       <!-- Opens Holdings: your bank savings, MP2, bonds, funds, and moving money in and out -->
       <button type="button" id="holdings-btn" class="settings-link">Holdings</button>
+      <!-- Opens Goals: targets with a progress bar, your pace and an estimated finish -->
+      <button type="button" id="goals-btn" class="settings-link">Goals</button>
       <!-- Opens the settings sheet (monthly budget + CSV backup) -->
       <button type="button" id="settings-btn" class="settings-link">Backup &amp; settings</button>
       <!-- "Last backup 34 days ago · 12 new expenses": only when a backup is overdue -->
@@ -478,6 +484,13 @@
             <label for="holding-taxed" class="chip">20% tax withheld</label>
           </div>
 
+          <!-- When it can be taken out without losing interest. Picking MP2 suggests 5 years. -->
+          <div class="field">
+            <label for="holding-matures">Matures on <span class="optional">(optional)</span></label>
+            <input id="holding-matures" type="date" aria-describedby="holding-matures-hint">
+            <p id="holding-matures-hint" class="settings-hint">Leave it empty if you can take the money out any time.</p>
+          </div>
+
           <!-- New holding only: money that's already in it (not taken from your cash) -->
           <section class="field" id="holding-existing-section">
             <label for="holding-existing">Already in it <span class="optional">(optional)</span></label>
@@ -519,6 +532,117 @@
               <span class="confirm-text" id="holding-remove-question">Delete this holding?</span>
               <button type="button" id="holding-remove-yes" class="btn btn-danger-solid">Yes, delete</button>
               <button type="button" id="holding-remove-no" class="btn">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Goals: each goal with its bar and one line; tap one to see the details or change it -->
+  <dialog id="goals-sheet" class="sheet" tabindex="-1" aria-labelledby="goals-title">
+    <div class="sheet-panel">
+      <div class="sheet-top">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2 id="goals-title">Goals</h2>
+          <button type="button" id="goals-close" class="icon-button" aria-label="Close">
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="sheet-scroll">
+        <p id="goals-empty" class="empty holdings-empty" hidden>No goals yet. Set one, like “+₱10,000 by April”.</p>
+        <ul id="goals-list" class="goals-list"></ul>
+        <p class="settings-hint holdings-note">Your pace is how much your money grew per month over your last 3 months.
+          Moving money into a holding isn’t progress (it’s the same money); interest it earns is.</p>
+      </div>
+
+      <div class="sheet-actions">
+        <button type="button" id="goals-add" class="glow-button">Set a goal</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Add or edit one goal. Opens on top of Goals. -->
+  <dialog id="goal-sheet" class="sheet" tabindex="-1" aria-labelledby="goal-title">
+    <div class="sheet-panel">
+      <div class="sheet-top">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2 id="goal-title">New goal</h2>
+          <button type="button" id="goal-close" class="icon-button" aria-label="Close">
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <form id="goal-form" class="sheet-form" novalidate>
+        <div class="sheet-scroll">
+          <!-- Editing only: the bar, your pace, what it needs, the estimated finish -->
+          <section class="goal-details" id="goal-details" hidden></section>
+
+          <div class="field field-first">
+            <label for="goal-name">Name</label>
+            <input id="goal-name" type="text" maxlength="40" autocomplete="off" enterkeyhint="done"
+                   placeholder="+₱10k by April" aria-describedby="goal-name-error">
+            <p id="goal-name-error" class="field-error" hidden>Give it a name, like “Emergency fund”</p>
+          </div>
+
+          <fieldset class="chip-group">
+            <legend>Kind</legend>
+            <div class="chips">
+              <input type="radio" name="goal-kind" id="goal-kind-add" value="add" class="visually-hidden" checked>
+              <label for="goal-kind-add" class="chip">Add an amount</label>
+              <input type="radio" name="goal-kind" id="goal-kind-reach" value="reach" class="visually-hidden">
+              <label for="goal-kind-reach" class="chip">Reach an amount</label>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="goal-amount" id="goal-amount-label">Amount to add</label>
+            <div class="money-input" id="goal-amount-field">
+              <span class="money-prefix" aria-hidden="true">₱</span>
+              <input id="goal-amount" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"
+                     placeholder="10,000" aria-describedby="goal-amount-hint goal-amount-error">
+            </div>
+            <!-- "Your net worth today: ₱43,835. The goal is ₱53,835." -->
+            <p id="goal-amount-hint" class="settings-hint"></p>
+            <p id="goal-amount-error" class="field-error" hidden>Enter an amount, like 10000</p>
+          </div>
+
+          <fieldset class="chip-group">
+            <legend>What counts</legend>
+            <div class="chips" id="goal-measure-chips">
+              <input type="radio" name="goal-measure" id="goal-measure-networth" value="networth" class="visually-hidden" checked>
+              <label for="goal-measure-networth" class="chip">Net worth</label>
+              <input type="radio" name="goal-measure" id="goal-measure-invested" value="invested" class="visually-hidden">
+              <label for="goal-measure-invested" class="chip">Invested only</label>
+              <input type="radio" name="goal-measure" id="goal-measure-cash" value="cash" class="visually-hidden">
+              <label for="goal-measure-cash" class="chip">Cash only</label>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="goal-deadline">Deadline <span class="optional">(optional)</span></label>
+            <input id="goal-deadline" type="date" aria-describedby="goal-deadline-hint">
+            <p id="goal-deadline-hint" class="settings-hint">With a deadline, the app works out how much you need each month.</p>
+          </div>
+        </div>
+
+        <div class="sheet-actions">
+          <button type="submit" id="goal-submit" class="glow-button">Set goal</button>
+          <div id="goal-remove-area" class="delete-area" hidden>
+            <button type="button" id="goal-remove" class="text-button danger">Delete goal</button>
+            <div id="goal-remove-confirm" class="delete-confirm" hidden>
+              <span class="confirm-text">Delete this goal?</span>
+              <button type="button" id="goal-remove-yes" class="btn btn-danger-solid">Yes, delete</button>
+              <button type="button" id="goal-remove-no" class="btn">Cancel</button>
             </div>
           </div>
         </div>
@@ -609,6 +733,8 @@
           </p>
         </div>
         <p class="recap-sums" id="recap-sums"></p>
+        <!-- "+₱2,400 toward +₱10k by April": your first goal's progress that month -->
+        <p class="recap-sums recap-goal" id="recap-goal" hidden></p>
       </section>
 
       <p class="motto recap-motto" id="recap-motto" aria-hidden="true"></p>
@@ -625,6 +751,6 @@
   </div>
 
   <!-- "defer" = run the script after the HTML above has loaded -->
-  <script src="app.js?v=26" defer></script>
+  <script src="app.js?v=27" defer></script>
 </body>
 </html>
