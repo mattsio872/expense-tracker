@@ -27,11 +27,11 @@
   <!-- iPhones use these instead of the manifest's icons and name on the home screen -->
   <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="Matt's Club">
-  <!-- "?v=25" is a version number. Browsers (and the service worker, sw.js) keep saved copies of
+  <!-- "?v=26" is a version number. Browsers (and the service worker, sw.js) keep saved copies of
        style.css and app.js, so after changing either file, add 1 here, on the app.js link below,
        AND to VERSION in sw.js. The new number makes it a new address, so the new file is downloaded
        instead of mixing new HTML with old CSS/JS. -->
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
   <header class="app-header">
@@ -82,6 +82,9 @@
       </span>
       <p class="lightbox-label" id="total-label">Balance</p>
       <p class="lightbox-total"><strong id="total">₱0</strong></p>
+      <!-- Only once you have a holding: "Net worth ₱42,300 · ₱12,000 invested" (cash + holdings).
+           Tapping it opens Holdings. -->
+      <button type="button" class="networth" id="networth" hidden></button>
 
       <!-- This month: earned on the left, spent on the right -->
       <div class="lightbox-month">
@@ -110,6 +113,8 @@
       <!-- Opens the recap for the month the screen shows (pick a month with the pennant). The
            recap also opens by itself once, at the start of each month, for the month before. -->
       <button type="button" id="recap-btn" class="settings-link">This month’s recap</button>
+      <!-- Opens Holdings: your bank savings, MP2, bonds, funds, and moving money in and out -->
+      <button type="button" id="holdings-btn" class="settings-link">Holdings</button>
       <!-- Opens the settings sheet (monthly budget + CSV backup) -->
       <button type="button" id="settings-btn" class="settings-link">Backup &amp; settings</button>
       <!-- "Last backup 34 days ago · 12 new expenses": only when a backup is overdue -->
@@ -206,13 +211,27 @@
       <form id="expense-form" class="sheet-form" novalidate>
         <!-- Everything above the Save button scrolls if the keyboard leaves too little room -->
         <div class="sheet-scroll">
-          <!-- Expense | Income. Switching swaps the category chips and keeps everything else. -->
+          <!-- Expense | Income | Move. Switching swaps the chips and keeps everything else.
+               "Move" (a transfer between cash and a holding) only shows once you have a holding. -->
           <fieldset class="segmented segmented-type">
             <legend class="visually-hidden">Type</legend>
             <input type="radio" name="type" id="entry-expense" value="expense" class="visually-hidden" checked>
             <label for="entry-expense">Expense</label>
             <input type="radio" name="type" id="entry-income" value="income" class="visually-hidden">
             <label for="entry-income">Income</label>
+            <input type="radio" name="type" id="entry-transfer" value="transfer" class="visually-hidden">
+            <label for="entry-transfer" id="entry-transfer-label">Move</label>
+          </fieldset>
+
+          <!-- Move only: which way the money goes -->
+          <fieldset class="chip-group direction-group" id="direction-group" hidden>
+            <legend>Which way</legend>
+            <div class="chips">
+              <input type="radio" name="direction" id="direction-in" value="in" class="visually-hidden" checked>
+              <label for="direction-in" class="chip">Cash → holding</label>
+              <input type="radio" name="direction" id="direction-out" value="out" class="visually-hidden">
+              <label for="direction-out" class="chip">Holding → cash</label>
+            </div>
           </fieldset>
 
           <!-- The amount sits on a lit panel, like the total on the home screen.
@@ -230,12 +249,15 @@
             </div>
           </div>
           <p id="amount-error" class="field-error" hidden>Enter an amount, like 185 or 49.50</p>
+          <!-- Move only: "That's more than your cash (₱20,000)." A heads-up; you can still save. -->
+          <p id="move-warning" class="settings-hint move-warning" aria-live="polite" hidden></p>
 
           <!-- Category chips: real radio buttons (hidden) with chip-shaped labels.
                The arrow keys move between them, and the form reads the choice like any radio.
-               app.js builds the chips from CATEGORIES or INCOME_CATEGORIES, by type. -->
+               app.js builds the chips from CATEGORIES or INCOME_CATEGORIES, by type,
+               or (Move) one chip per holding. -->
           <fieldset class="chip-group">
-            <legend>Category</legend>
+            <legend id="category-legend">Category</legend>
             <div class="chips" id="category-chips"></div>
           </fieldset>
 
@@ -374,6 +396,136 @@
     </div>
   </dialog>
 
+  <!-- Holdings: money that's still yours but isn't cash (a digital bank, MP2, bonds, a fund).
+       Lists each one with its estimated value; "Move money" opens the add sheet on Move. -->
+  <dialog id="holdings-sheet" class="sheet" tabindex="-1" aria-labelledby="holdings-title">
+    <div class="sheet-panel">
+      <div class="sheet-top">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2 id="holdings-title">Holdings</h2>
+          <button type="button" id="holdings-close" class="icon-button" aria-label="Close">
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="sheet-scroll">
+        <!-- Cash, invested and net worth today. app.js fills it in. -->
+        <div class="holdings-summary" id="holdings-summary"></div>
+        <p id="holdings-empty" class="empty holdings-empty" hidden>No holdings yet. Add one for your bank savings, MP2, bonds or a fund.</p>
+        <!-- One button per holding: tap to edit it or enter its actual value -->
+        <ul id="holdings-list" class="holdings-list"></ul>
+        <p class="settings-hint holdings-note">Values marked “est.” are worked out from the rate you entered, so they’re a guess.
+          Tap a holding to enter what your bank or Pag-IBIG app really shows.</p>
+      </div>
+
+      <div class="sheet-actions">
+        <button type="button" id="holdings-move" class="glow-button">Move money</button>
+        <div class="delete-area">
+          <button type="button" id="holdings-add" class="text-button">+ Add holding</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Add or edit one holding. Opens on top of Holdings. -->
+  <dialog id="holding-sheet" class="sheet" tabindex="-1" aria-labelledby="holding-title">
+    <div class="sheet-panel">
+      <div class="sheet-top">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2 id="holding-title">New holding</h2>
+          <button type="button" id="holding-close" class="icon-button" aria-label="Close">
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <form id="holding-form" class="sheet-form" novalidate>
+        <div class="sheet-scroll">
+          <div class="field field-first">
+            <label for="holding-name">Name</label>
+            <input id="holding-name" type="text" maxlength="40" autocomplete="off" enterkeyhint="done"
+                   placeholder="Tonik savings" aria-describedby="holding-name-error">
+            <p id="holding-name-error" class="field-error" hidden>Give it a name, like “Pag-IBIG MP2”</p>
+          </div>
+
+          <!-- Kind chips: app.js builds them from HOLDING_KINDS -->
+          <fieldset class="chip-group">
+            <legend>Kind</legend>
+            <div class="chips" id="holding-kind-chips"></div>
+          </fieldset>
+
+          <div class="field">
+            <label for="holding-rate">Rate, % a year</label>
+            <div class="money-input percent-input" id="holding-rate-field">
+              <input id="holding-rate" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"
+                     placeholder="0" aria-describedby="holding-rate-hint holding-rate-error">
+              <span class="money-suffix" aria-hidden="true">%</span>
+            </div>
+            <p id="holding-rate-hint" class="settings-hint">From your bank or Pag-IBIG. For a fund, it’s your best guess.</p>
+            <p id="holding-rate-error" class="field-error" hidden>Enter a rate from 0 to 100, like 6 or 7.12</p>
+          </div>
+
+          <!-- A checkbox that looks like a chip: ticked = 20% of the interest is withheld -->
+          <div class="chips taxed-chip">
+            <input type="checkbox" id="holding-taxed" class="visually-hidden">
+            <label for="holding-taxed" class="chip">20% tax withheld</label>
+          </div>
+
+          <!-- New holding only: money that's already in it (not taken from your cash) -->
+          <section class="field" id="holding-existing-section">
+            <label for="holding-existing">Already in it <span class="optional">(optional)</span></label>
+            <div class="money-input" id="holding-existing-field">
+              <span class="money-prefix" aria-hidden="true">₱</span>
+              <input id="holding-existing" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"
+                     placeholder="0" aria-describedby="holding-existing-hint holding-existing-error">
+            </div>
+            <p id="holding-existing-hint" class="settings-hint">Money that’s already there. It isn’t taken from your cash. To move cash in, use Move money after.</p>
+            <p id="holding-existing-error" class="field-error" hidden>Enter an amount, like 5000, or leave it empty</p>
+          </section>
+
+          <!-- Editing only: the estimate, and the real value from your bank's app -->
+          <section class="settings-section holding-value" id="holding-value-section" hidden>
+            <p class="holding-value-line" id="holding-value-line"></p>
+            <label for="holding-actual" class="settings-label">Actual value</label>
+            <div class="balance-row">
+              <div class="money-input" id="holding-actual-field">
+                <span class="money-prefix" aria-hidden="true">₱</span>
+                <input id="holding-actual" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"
+                       aria-describedby="holding-actual-hint holding-actual-error">
+              </div>
+              <button type="button" id="holding-actual-save" class="btn">Update</button>
+            </div>
+            <p id="holding-actual-hint" class="settings-hint">Type what your bank or Pag-IBIG app shows today. The estimate continues from it. Your cash doesn’t change.</p>
+            <p id="holding-actual-error" class="field-error" hidden>Enter an amount, like 10148</p>
+            <p id="holding-actual-status" class="settings-hint balance-status" aria-live="polite"></p>
+            <button type="button" id="holding-withdraw" class="btn holding-withdraw">Withdraw all to cash</button>
+          </section>
+        </div>
+
+        <div class="sheet-actions">
+          <button type="submit" id="holding-submit" class="glow-button">Add holding</button>
+          <!-- Editing only: delete it (no transfers yet) or close it (emptied). Asks first. -->
+          <div id="holding-remove-area" class="delete-area" hidden>
+            <button type="button" id="holding-remove" class="text-button danger">Delete holding</button>
+            <p id="holding-remove-hint" class="settings-hint" hidden>To close it, withdraw everything to cash first.</p>
+            <div id="holding-remove-confirm" class="delete-confirm" hidden>
+              <span class="confirm-text" id="holding-remove-question">Delete this holding?</span>
+              <button type="button" id="holding-remove-yes" class="btn btn-danger-solid">Yes, delete</button>
+              <button type="button" id="holding-remove-no" class="btn">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
   <!-- "How much money do you have right now?": asked once, so the balance starts right.
        Closing it any other way than Save counts as Skip (balance starts at ₱0). -->
   <dialog id="opening-sheet" class="sheet" tabindex="-1" aria-labelledby="opening-title" aria-describedby="opening-text">
@@ -473,6 +625,6 @@
   </div>
 
   <!-- "defer" = run the script after the HTML above has loaded -->
-  <script src="app.js?v=25" defer></script>
+  <script src="app.js?v=26" defer></script>
 </body>
 </html>

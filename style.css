@@ -556,7 +556,8 @@ h2 {
 /* =========================================================
    6. Form fields (inside the add / edit sheet)
    ========================================================= */
-#expense-form {
+#expense-form,
+#holding-form {
   display: flex;
   flex-direction: column;
   min-height: 0; /* lets the fields area scroll inside the sheet */
@@ -739,6 +740,18 @@ input::placeholder {
 
 .chip:active {
   transform: scale(0.97);
+}
+
+/* A chip never gets wider than its row: a long name (a holding) ends in "…" */
+.chip {
+  max-width: 100%;
+}
+
+.chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The picked chip: navy felt with a dashed cream stitch just inside its edge.
@@ -1375,6 +1388,241 @@ input:checked:focus-visible + .chip {
 
 .balance-status:empty {
   display: none;
+}
+
+/* =========================================================
+   10b. Holdings: the net worth line, transfer rows, the two holdings sheets.
+   No new colours: paper, navy, cream and the muted ink only.
+   ========================================================= */
+
+/* "Net worth ₱42,300 · ₱12,000 invested" under the balance: a quiet button that opens Holdings */
+.networth {
+  display: block;
+  min-height: var(--tap);
+  margin: 0 0 -6px;
+  padding: 0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted);
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 4px;
+}
+
+/* "· ₱12,000 invested" stays together when a big net worth makes the line wrap */
+.networth-label:last-child {
+  white-space: nowrap;
+}
+
+.networth-value {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* A transfer row: a hollow navy ring, and "⇄ ₱10,000" with no + or − */
+.expense-dot.is-transfer {
+  background: var(--paper);
+  box-shadow: inset 0 0 0 2px var(--navy);
+}
+
+.expense-amount.is-transfer {
+  color: var(--ink);
+}
+
+/* Move: "That's more than your cash (₱20,000)." A heads-up in ink, not an error. */
+.move-warning {
+  margin: var(--space-3) 2px 0;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Holdings sheet: "Invested, est. ₱12,160", then put in / gain and cash / net worth */
+.holdings-summary {
+  margin: 4px 5px var(--space-4); /* 5px at the sides: room for the ticket's outer frame */
+  padding: 12px 16px 14px;
+  background: var(--ticket);
+  border: 2px solid var(--navy);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 4px var(--ticket), 0 0 0 5px var(--navy), 0 12px 20px rgba(12, 31, 69, .14);
+}
+
+.holdings-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.holdings-total-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.holdings-total-value {
+  font-family: var(--font-serif);
+  font-size: 32px;
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.holdings-lines {
+  display: flex;
+  flex-direction: column;
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 2px dashed var(--line-strong);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.holdings-empty {
+  padding: var(--space-4) 0;
+}
+
+.holdings-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.holdings-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+/* One holding: name and kind on the left, the estimate and the gain on the right */
+.holding-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  align-items: center;
+  width: 100%;
+  min-height: 60px;
+  padding: var(--space-2) 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.holding-row:active {
+  background: var(--ticket);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .holding-row:hover {
+    background: var(--ticket);
+  }
+}
+
+.holding-amounts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+}
+
+.holding-value-text {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* "est." after an estimated amount */
+.est {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.holdings-note {
+  margin-top: var(--space-4);
+}
+
+/* Holding sheet */
+.field-first {
+  margin-top: 4px;
+}
+
+/* The rate field: "%" inside on the right instead of a ₱ on the left */
+.money-input.percent-input input {
+  padding-left: 14px;
+  padding-right: 34px;
+}
+
+.money-suffix {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.percent-input.invalid input {
+  border-color: var(--danger);
+}
+
+.taxed-chip {
+  margin-top: var(--space-3);
+}
+
+.holding-value {
+  margin-top: var(--space-5);
+}
+
+/* "₱10,160 est. · put in ₱10,000 · +₱160 gain" */
+.holding-value-line {
+  margin: 0 0 var(--space-4);
+  font-size: 0.9375rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.holding-value-line strong {
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* "Held 4 months", on its own line under the estimate */
+.holding-held {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.8125rem;
+}
+
+.holding-withdraw {
+  margin-top: var(--space-4);
+}
+
+#holding-remove-hint {
+  margin: var(--space-2) 0 0;
+  text-align: center;
 }
 
 /* =========================================================

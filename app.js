@@ -100,10 +100,63 @@ const importProblems = document.getElementById('import-problems');
 const importMergeBtn = document.getElementById('import-merge');
 const importReplaceBtn = document.getElementById('import-replace');
 const importCancelBtn = document.getElementById('import-cancel');
+const transferTypeLabel = document.getElementById('entry-transfer-label');
+const transferTypeRadio = document.getElementById('entry-transfer');
+const directionGroup = document.getElementById('direction-group');
+const categoryLegend = document.getElementById('category-legend');
+const moveWarning = document.getElementById('move-warning');
+const networthBtn = document.getElementById('networth');
+const holdingsBtn = document.getElementById('holdings-btn');
+const holdingsSheet = document.getElementById('holdings-sheet');
+const holdingsClose = document.getElementById('holdings-close');
+const holdingsSummary = document.getElementById('holdings-summary');
+const holdingsList = document.getElementById('holdings-list');
+const holdingsEmpty = document.getElementById('holdings-empty');
+const holdingsMoveBtn = document.getElementById('holdings-move');
+const holdingsAddBtn = document.getElementById('holdings-add');
+const holdingSheet = document.getElementById('holding-sheet');
+const holdingForm = document.getElementById('holding-form');
+const holdingTitle = document.getElementById('holding-title');
+const holdingClose = document.getElementById('holding-close');
+const holdingNameInput = document.getElementById('holding-name');
+const holdingNameError = document.getElementById('holding-name-error');
+const holdingKindChips = document.getElementById('holding-kind-chips');
+const holdingRate = document.getElementById('holding-rate');
+const holdingRateField = document.getElementById('holding-rate-field');
+const holdingRateError = document.getElementById('holding-rate-error');
+const holdingTaxed = document.getElementById('holding-taxed');
+const holdingExistingSection = document.getElementById('holding-existing-section');
+const holdingExisting = document.getElementById('holding-existing');
+const holdingExistingField = document.getElementById('holding-existing-field');
+const holdingExistingError = document.getElementById('holding-existing-error');
+const holdingValueSection = document.getElementById('holding-value-section');
+const holdingValueLine = document.getElementById('holding-value-line');
+const holdingActual = document.getElementById('holding-actual');
+const holdingActualField = document.getElementById('holding-actual-field');
+const holdingActualError = document.getElementById('holding-actual-error');
+const holdingActualSave = document.getElementById('holding-actual-save');
+const holdingActualStatus = document.getElementById('holding-actual-status');
+const holdingWithdrawBtn = document.getElementById('holding-withdraw');
+const holdingRemoveArea = document.getElementById('holding-remove-area');
+const holdingRemoveBtn = document.getElementById('holding-remove');
+const holdingRemoveHint = document.getElementById('holding-remove-hint');
+const holdingRemoveConfirm = document.getElementById('holding-remove-confirm');
+const holdingRemoveQuestion = document.getElementById('holding-remove-question');
+const holdingRemoveYes = document.getElementById('holding-remove-yes');
+const holdingRemoveNo = document.getElementById('holding-remove-no');
+const holdingSubmit = document.getElementById('holding-submit');
 
 // ===== 2. The categories: ONE list per type (the chips, the cones and CSV import all use them) =====
 const CATEGORIES = ['Food', 'Transport', 'Bills', 'Shopping', 'Health', 'Nights out', 'School', 'Other'];
-const INCOME_CATEGORIES = ['Allowance', 'Salary', 'Gift', 'Sold something', 'Other'];
+const INCOME_CATEGORIES = [
+  'Allowance', 'Salary', 'Internship', 'Side hustle', 'Interest/dividends', 'Gift', 'Sold something', 'Other',
+];
+
+// A transfer moves money between your cash and a holding (see 2c). It isn't money in or out:
+// it changes the cash balance, but never Earned / Spent, the budget, the record or the recap.
+// Its category is always this; which holding it is and which way it goes are in
+// entry.holding (the holding's id) and entry.direction ('in' = cash -> holding, 'out' = holding -> cash).
+const TRANSFER = 'Transfer';
 
 // "Adjust balance" (in settings) logs the difference under this category, as income or expense.
 // Adjustments count in the balance, but not in the cones, the budget or "Earned / Spent".
@@ -142,7 +195,7 @@ function loadExpenses() {
         entry.category = RENAMED_CATEGORIES[entry.category];
         changed = true;
       }
-      if (entry.type !== 'expense' && entry.type !== 'income') {
+      if (entry.type !== 'expense' && entry.type !== 'income' && entry.type !== 'transfer') {
         entry.type = 'expense';
         changed = true;
       }
@@ -276,9 +329,73 @@ function saveBudget(value) {
   }
 }
 
+// ===== 2c. Holdings: money that's still yours, but not cash (a bank, MP2, bonds, a fund) =====
+// Each holding looks like:
+//   { id, name, kind, rate, taxed, created, existing, actual, closed }
+// - kind: one of HOLDING_KINDS. rate: % a year (7.12). taxed: true = 20% of the interest is withheld.
+// - created: the day it was added. existing: what was already in it then (not taken from cash).
+// - actual: the last real value you typed in { value, date, time }, or null. The estimate grows
+//   from it. time = when it was typed (milliseconds), to tell which same-day transfers it includes.
+// - closed: true once it's emptied and closed. It's kept so old transfers still show its name.
+// Money moves in and out with transfer entries in the expenses array (see TRANSFER).
+const HOLDINGS_KEY = 'holdings';
+const HOLDING_KINDS = ['Bank', 'MP2', 'Bonds (RTB)', 'Fund', 'Other'];
+// Interest withheld on bank deposits and bonds in the Philippines (MP2 dividends are tax-free)
+const WITHHOLDING_TAX = 0.2;
+const TAXED_BY_DEFAULT = ['Bank', 'Bonds (RTB)'];
+
+// Checks one holding read from storage or a file. Returns a clean copy, or null if it's broken.
+function cleanHolding(data) {
+  if (!data || typeof data !== 'object') return null;
+  const id = String(data.id ?? '');
+  const name = String(data.name ?? '').trim().slice(0, 40);
+  if (!/^[\w-]{1,40}$/.test(id) || !name) return null;
+  const rate = Number(data.rate);
+  const existing = Number(data.existing);
+  const created = String(data.created ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(created)) return null;
+  let actual = null;
+  if (data.actual && Number.isFinite(Number(data.actual.value)) && /^\d{4}-\d{2}-\d{2}$/.test(String(data.actual.date))) {
+    actual = { value: Number(data.actual.value), date: String(data.actual.date) };
+    if (Number.isFinite(data.actual.time)) actual.time = data.actual.time;
+  }
+  return {
+    id,
+    name,
+    kind: HOLDING_KINDS.includes(data.kind) ? data.kind : 'Other',
+    rate: Number.isFinite(rate) && rate >= 0 && rate <= 100 ? rate : 0,
+    taxed: Boolean(data.taxed),
+    created,
+    existing: Number.isFinite(existing) && existing >= 0 ? existing : 0,
+    actual,
+    closed: Boolean(data.closed),
+  };
+}
+
+function loadHoldings() {
+  try {
+    const data = JSON.parse(localStorage.getItem(HOLDINGS_KEY));
+    if (!Array.isArray(data)) return [];
+    return data.map(cleanHolding).filter(Boolean);
+  } catch (error) {
+    console.warn('Could not load saved holdings:', error);
+    return [];
+  }
+}
+
+function saveHoldings(value) {
+  try {
+    localStorage.setItem(HOLDINGS_KEY, JSON.stringify(value));
+  } catch (error) {
+    showToast("Can't save on this browser");
+    console.warn('Could not save holdings:', error);
+  }
+}
+
 // ===== 3. State: the app's data =====
 // Every entry looks like: { id, type, amount, category, date, note }
-// type is 'expense' (money out) or 'income' (money in); amount is always positive.
+// type is 'expense' (money out), 'income' (money in) or 'transfer' (cash <-> a holding, which also
+// has holding and direction, see TRANSFER); amount is always positive.
 // (The array is still called "expenses", and saved under the "expenses" key, from before income existed.)
 // We start with whatever was saved last time.
 let expenses = loadExpenses();
@@ -295,6 +412,9 @@ let budget = loadBudget();
 
 // The opening balance { amount, date }, or null when it hasn't been asked yet
 let opening = loadOpening();
+
+// Your holdings (see 2c)
+let holdings = loadHoldings();
 
 // ===== 4. Helpers =====
 
@@ -350,8 +470,10 @@ function formatOut(amount) {
   return amount > 0 ? `−${formatWholePeso(amount)}` : formatWholePeso(0);
 }
 
-// + for income, - for an expense
+// What an entry does to your cash: + for income, - for an expense.
+// A transfer into a holding takes cash out (-); one back from a holding puts it back (+).
 function signedAmount(entry) {
+  if (entry.type === 'transfer') return entry.direction === 'out' ? entry.amount : -entry.amount;
   return entry.type === 'income' ? entry.amount : -entry.amount;
 }
 
@@ -364,9 +486,140 @@ function balanceAt(monthKey) {
     .reduce((sum, e) => sum + signedAmount(e), start);
 }
 
-// "Expense" / "Income", for labels
+// "Expense" / "Income" / "Transfer", for labels
 function typeName(entry) {
+  if (entry?.type === 'transfer') return 'Transfer';
   return entry?.type === 'income' ? 'Income' : 'Expense';
+}
+
+// ----- Holdings: what each one is worth -----
+
+function findHolding(id) {
+  return holdings.find((h) => h.id === id) || null;
+}
+
+// The holding's name, for a transfer row. (A holding missing from this phone still gets a name.)
+function holdingName(id) {
+  return findHolding(id)?.name ?? 'a holding';
+}
+
+// The holdings you can still move money in and out of
+function activeHoldings() {
+  return holdings.filter((h) => !h.closed);
+}
+
+// Days from one "YYYY-MM-DD" to another, read in local time (never below 0)
+function daysBetween(from, to) {
+  const [y1, m1, d1] = from.split('-').map(Number);
+  const [y2, m2, d2] = to.split('-').map(Number);
+  return Math.max(0, Math.round((new Date(y2, m2 - 1, d2) - new Date(y1, m1 - 1, d1)) / 86400000));
+}
+
+// The last day of a month: "2026-02" -> "2026-02-28"
+function endOfMonth(monthKey) {
+  const [year, month] = monthKey.split('-').map(Number);
+  const last = new Date(year, month, 0).getDate(); // day 0 of next month = last day of this one
+  return `${monthKey}-${String(last).padStart(2, '0')}`;
+}
+
+// How much 1 peso grows to in `days` at the holding's rate (after tax if it's taxed).
+// The rate is treated as what you earn in a full year, spread smoothly over the days:
+// after exactly 365 days you have exactly the rate. (A bank that adds interest daily pays a
+// little more than its quoted rate, so this runs slightly low; MP2 only credits once a year,
+// so between dividends this runs ahead of the Pag-IBIG app. "Actual value" corrects both.)
+function growth(holding, days) {
+  const rate = (holding.rate / 100) * (holding.taxed ? 1 - WITHHOLDING_TAX : 1);
+  return (1 + rate) ** (days / 365);
+}
+
+// The holding's transfers up to a date (inclusive)
+function holdingTransfers(holdingId, upTo) {
+  return expenses.filter((e) => e.type === 'transfer' && e.holding === holdingId && e.date <= upTo);
+}
+
+// The ESTIMATED value of a holding on a date ("YYYY-MM-DD"):
+// start from the last actual value you typed (or what was in it when you added it), let it grow,
+// then add every transfer in (and take away every transfer out) since, each growing from its own day.
+function holdingValue(holding, onDate) {
+  // The starting point: the actual value, if it's from on or before this date
+  const base = holding.actual && holding.actual.date <= onDate
+    ? holding.actual
+    : { value: holding.created <= onDate ? holding.existing : 0, date: holding.created };
+  let value = base.value * growth(holding, daysBetween(base.date, onDate));
+  for (const t of holdingTransfers(holding.id, onDate)) {
+    // An actual value already includes the transfers before its day, and the ones on its day
+    // that were made before you typed it (base.time; without one, all of that day's)
+    if (base === holding.actual) {
+      if (t.date < base.date) continue;
+      if (t.date === base.date && !((createdTime(t) ?? 0) > (base.time ?? Infinity))) continue;
+    }
+    const sign = t.direction === 'out' ? -1 : 1;
+    value += sign * t.amount * growth(holding, daysBetween(t.date, onDate));
+  }
+  return Math.round(value * 100) / 100;
+}
+
+// What you've put in so far: what was already there, plus money moved in, minus money taken out
+function holdingPutIn(holding, onDate) {
+  return holdingTransfers(holding.id, onDate).reduce(
+    (sum, t) => sum + (t.direction === 'out' ? -t.amount : t.amount),
+    holding.created <= onDate ? holding.existing : 0
+  );
+}
+
+// Every holding's estimated value added up, on a date
+function investedAt(onDate) {
+  return holdings.reduce((sum, h) => sum + holdingValue(h, onDate), 0);
+}
+
+// The date the screen is "on": today for the current month, the month's last day for an earlier one
+function screenDate() {
+  return filters.month === currentMonth() ? todayString() : endOfMonth(filters.month);
+}
+
+// A gain or loss with its sign: "+₱160", "−₱40", "₱0"
+function formatGain(amount) {
+  const rounded = Math.round(amount);
+  if (rounded > 0) return `+${formatWholePeso(rounded)}`;
+  if (rounded < 0) return `−${formatWholePeso(-rounded)}`;
+  return formatWholePeso(0);
+}
+
+// The day money first went into a holding: the day it was added (if something was already in
+// it), or its first transfer in. null = nothing in it yet.
+function heldSince(holding) {
+  const dates = holdingTransfers(holding.id, '9999-12-31')
+    .filter((t) => t.direction !== 'out')
+    .map((t) => t.date);
+  if (holding.existing > 0) dates.push(holding.created);
+  return dates.length ? dates.sort()[0] : null;
+}
+
+// "Held 12 days", "Held 4 months", "Held 1 yr 3 mo", or "Nothing in it yet".
+// Months are counted by the calendar (Jan 15 -> Mar 14 is 1 month), like a person would.
+function heldText(holding) {
+  const since = heldSince(holding);
+  if (!since) return 'Nothing in it yet';
+  const today = todayString();
+  if (since > today) return 'Starts ' + dayLabel(since);
+  const [y1, m1, d1] = since.split('-').map(Number);
+  const [y2, m2, d2] = today.split('-').map(Number);
+  const months = (y2 - y1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0);
+  if (months < 1) {
+    const days = daysBetween(since, today);
+    if (days === 0) return 'Held since today';
+    return days === 1 ? 'Held 1 day' : `Held ${days} days`;
+  }
+  if (months < 12) return months === 1 ? 'Held 1 month' : `Held ${months} months`;
+  const years = Math.floor(months / 12);
+  const rest = months % 12;
+  return rest ? `Held ${years} yr ${rest} mo` : `Held ${years} ${years === 1 ? 'year' : 'years'}`;
+}
+
+// "7.12% a year", "6% a year · 20% tax"
+function rateText(holding) {
+  const rate = `${Number(holding.rate.toFixed(2))}% a year`;
+  return holding.taxed && holding.rate > 0 ? `${rate} · 20% tax` : rate;
 }
 
 // "Sold something" -> "sold something" (for "Income: sold something")
@@ -587,6 +840,8 @@ function renderList() {
 
   // Adding, deleting or importing can change whether a backup is overdue
   renderBackupStatus();
+  // Any change can move a holding's value (a transfer, an import), so the Holdings sheet too
+  renderHoldings();
 }
 
 // One row (an expense or income). The whole row is one button: tap it to edit (or delete) in the sheet.
@@ -598,6 +853,7 @@ function renderList() {
 //     </button>
 //   </li>
 function makeExpenseRow(entry) {
+  if (entry.type === 'transfer') return makeTransferRow(entry);
   const income = entry.type === 'income';
   const adjustment = isAdjustment(entry);
 
@@ -638,12 +894,44 @@ function makeExpenseRow(entry) {
   button.setAttribute('aria-label', `${parts.join(', ')}. Edit`);
 
   button.append(dot, info, amount);
+  return finishRow(item, button);
+}
 
-  // Behind the row: the red "Delete" that shows as you swipe the row to the left
+// Behind every row: the red "Delete" that shows as you swipe the row to the left
+function finishRow(item, button) {
   const swipeDelete = makeElement('span', 'swipe-delete', 'Delete');
   swipeDelete.setAttribute('aria-hidden', 'true'); // screen readers delete from the edit sheet
   item.append(swipeDelete, button);
   return item;
+}
+
+// A transfer row: a hollow navy ring, "Moved to Tonik savings" (or "Back from …"), and
+// "⇄ ₱10,000" with no + or −, because it's your money either way
+function makeTransferRow(entry) {
+  const item = makeElement('li', 'expense', '');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'expense-button';
+  button.dataset.id = entry.id;
+
+  const dot = makeElement('span', 'expense-dot is-transfer', '');
+  const what = entry.direction === 'out'
+    ? `Back from ${holdingName(entry.holding)}`
+    : `Moved to ${holdingName(entry.holding)}`;
+  const info = makeElement('span', 'expense-info', '');
+  info.append(makeElement('span', 'expense-title', entry.note || what));
+  info.append(makeElement('span', 'expense-meta', entry.note ? what : TRANSFER));
+  const amount = makeElement('span', 'expense-amount is-transfer', `⇄ ${formatRowPeso(entry.amount)}`);
+
+  const day = dayLabel(entry.date);
+  const when = day === 'Today' || day === 'Yesterday' ? day.toLowerCase() : day;
+  const parts = ['Transfer', lowerFirst(what), formatRowPeso(entry.amount)];
+  if (entry.note) parts.push(entry.note);
+  parts.push(when);
+  button.setAttribute('aria-label', `${parts.join(', ')}. Edit`);
+
+  button.append(dot, info, amount);
+  return finishRow(item, button);
 }
 
 // ===== 5a. The lightbox: the balance, and the chosen month's money in and out =====
@@ -690,6 +978,7 @@ function renderLightbox() {
   cancelAnimationFrame(countUpFrame);
   totalEl.textContent = formatBalance(balance);
   fitTotal();
+  renderNetworth(balance);
   // Measured now, while the final number is showing (before any count-up)
   updatePokerChip(budget !== null && spent <= budget);
   // Switched to another month: the balance counts up to its new value. Not when the app
@@ -1005,8 +1294,15 @@ function renderSpeakerPanel(monthExpenses) {
 //   2026-10-16,income,Salary,16200.00,,1795202170900-abcd
 // The id column lets the import step (next) recognise entries it already has.
 // The "opening" row (full backups only) carries the opening balance, so a backup restores it too.
+// Holdings (full backups only) are rows too, with type "holding", and transfers name theirs:
+//   date,type,category,amount,note,id,holding,direction,rate,taxed,actual,actual_date,actual_time,closed
+//   2027-01-05,holding,Bank,0.00,Tonik savings,1798…-ab12,,,6,yes,10148.00,2027-03-01,1803…,no
+//   2027-01-05,transfer,Transfer,10000.00,,1798…-cd34,1798…-ab12,in,,,,,,
+// For a holding, date = when it was added and amount = what was already in it then.
+// actual_time = when the actual value was typed (milliseconds since 1970).
 
-const CSV_COLUMNS = ['date', 'type', 'category', 'amount', 'note', 'id'];
+const CSV_COLUMNS = ['date', 'type', 'category', 'amount', 'note', 'id',
+  'holding', 'direction', 'rate', 'taxed', 'actual', 'actual_date', 'actual_time', 'closed'];
 
 // Makes one value safe to put in a CSV cell.
 function csvCell(value) {
@@ -1027,20 +1323,31 @@ function csvCell(value) {
   return text;
 }
 
-// withOpening: add the opening-balance row first (for a full backup)
+// withOpening: add the opening-balance row and the holdings first (for a full backup)
 function expensesToCsv(list, withOpening) {
   // Oldest first: spreadsheets usually read top-to-bottom in time order
   const rows = [...list].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const empty = (n) => Array(n).fill('');
 
   const lines = [CSV_COLUMNS.join(',')]; // the header row
   // The amount is a plain number with 2 decimals (no ₱, no commas) so spreadsheets can add it up.
   // It skips csvCell: it's a number we wrote ourselves, and csvCell would put a ' before a minus.
   if (withOpening && opening) {
-    lines.push([csvCell(opening.date), 'opening', '', opening.amount.toFixed(2), '', ''].join(','));
+    lines.push([csvCell(opening.date), 'opening', '', opening.amount.toFixed(2), '', '', ...empty(8)].join(','));
+  }
+  if (withOpening) {
+    for (const h of holdings) {
+      lines.push([csvCell(h.created), 'holding', csvCell(h.kind), h.existing.toFixed(2), csvCell(h.name),
+        csvCell(h.id), '', '', String(h.rate), h.taxed ? 'yes' : 'no',
+        h.actual ? h.actual.value.toFixed(2) : '', h.actual ? csvCell(h.actual.date) : '',
+        h.actual?.time ? String(h.actual.time) : '', h.closed ? 'yes' : 'no'].join(','));
+    }
   }
   for (const e of rows) {
+    const transfer = e.type === 'transfer';
     lines.push([csvCell(e.date), csvCell(e.type), csvCell(e.category), e.amount.toFixed(2),
-      csvCell(e.note), csvCell(e.id)].join(','));
+      csvCell(e.note), csvCell(e.id), transfer ? csvCell(e.holding) : '', transfer ? e.direction : '',
+      ...empty(6)].join(','));
   }
   // \r\n line endings are what Excel expects
   return lines.join('\r\n') + '\r\n';
@@ -1251,6 +1558,8 @@ async function readImportFile(file) {
   const seenIds = new Set();
   let otherCount = 0;
   let fileOpening = null; // the "opening" row, if the file has one
+  const fileHoldings = []; // the "holding" rows
+  const yes = (text) => ['yes', 'true', '1'].includes(text.trim().toLowerCase());
 
   rows.slice(1).forEach((cells, index) => {
     const rowNumber = index + 2; // +2 because the header is row 1, like in a spreadsheet
@@ -1267,14 +1576,48 @@ async function readImportFile(file) {
       fileOpening = { amount: value, date };
       return;
     }
+    if (typeText === 'holding') {
+      let name = cell('note');
+      if (/^'[=+\-@]/.test(name)) name = name.slice(1);
+      const actualValue = cell('actual').trim() === '' ? null : parseImportSignedAmount(cell('actual'));
+      const actualDate = parseImportDate(cell('actual_date'));
+      const holding = cleanHolding({
+        id: cell('id').trim(),
+        name,
+        kind: HOLDING_KINDS.find((k) => k.toLowerCase() === cell('category').trim().toLowerCase()),
+        rate: parseRate(cell('rate')),
+        taxed: yes(cell('taxed')),
+        created: date,
+        existing: parseImportSignedAmount(cell('amount')) ?? 0,
+        actual: actualValue !== null && actualDate
+          ? { value: actualValue, date: actualDate, time: Number(cell('actual_time').trim()) || undefined }
+          : null,
+        closed: yes(cell('closed')),
+      });
+      if (!holding || seenIds.has(holding.id)) { problems.push(`Row ${rowNumber}: not a valid holding, skipped.`); return; }
+      seenIds.add(holding.id);
+      fileHoldings.push(holding);
+      return;
+    }
     const type = typeText === '' ? 'expense' : typeText;
-    if (type !== 'expense' && type !== 'income') {
-      problems.push(`Row ${rowNumber}: "${cell('type')}" should be expense or income.`);
+    if (type !== 'expense' && type !== 'income' && type !== 'transfer') {
+      problems.push(`Row ${rowNumber}: "${cell('type')}" should be expense, income or transfer.`);
       return;
     }
 
     const amount = parseImportAmount(cell('amount'));
     if (amount === null) { problems.push(`Row ${rowNumber}: "${cell('amount')}" is not a valid amount.`); return; }
+
+    // A transfer names its holding (checked below, once every holding row has been read)
+    let transferFields = {};
+    if (type === 'transfer') {
+      const direction = cell('direction').trim().toLowerCase();
+      if (direction !== 'in' && direction !== 'out') {
+        problems.push(`Row ${rowNumber}: a transfer's direction should be in or out.`);
+        return;
+      }
+      transferFields = { holding: cell('holding').trim(), direction, rowNumber };
+    }
 
     // Match the category of that type, ignoring upper/lower case; unknown ones go under "Other".
     // Old backups say "Entertainment": use its new name first, so it isn't filed under Other.
@@ -1282,7 +1625,9 @@ async function readImportFile(file) {
     for (const [oldName, newName] of Object.entries(RENAMED_CATEGORIES)) {
       if (wanted === oldName.toLowerCase()) wanted = newName.toLowerCase();
     }
-    let category = [...categoriesFor(type), ADJUSTMENT].find((c) => c.toLowerCase() === wanted);
+    let category = type === 'transfer'
+      ? TRANSFER
+      : [...categoriesFor(type), ADJUSTMENT].find((c) => c.toLowerCase() === wanted);
     if (!category) { category = 'Other'; otherCount++; }
 
     // Undo the export's formula protection ('=... -> =...), tidy up, and respect the 200-character limit
@@ -1296,10 +1641,19 @@ async function readImportFile(file) {
     if (seenIds.has(id)) { problems.push(`Row ${rowNumber}: same id as an earlier row, skipped.`); return; }
     seenIds.add(id);
 
-    items.push({ id, type, amount, category, date, note });
+    items.push({ id, type, amount, category, date, note, ...transferFields });
   });
 
-  return { fileName: file.name, items, problems, otherCount, opening: fileOpening };
+  // A transfer must belong to a holding in the file or already in the app
+  const known = new Set([...fileHoldings, ...holdings].map((h) => h.id));
+  const checked = items.filter((e) => {
+    if (e.type !== 'transfer') return true;
+    if (known.has(e.holding)) return true;
+    problems.push(`Row ${e.rowNumber}: a transfer for a holding that isn't in the file, skipped.`);
+    return false;
+  }).map(({ rowNumber, ...entry }) => entry); // rowNumber was only needed for that message
+
+  return { fileName: file.name, items: checked, problems, otherCount, opening: fileOpening, holdings: fileHoldings };
 }
 
 // Shows what was found in the file and the choices
@@ -1311,12 +1665,18 @@ function showImportPreview(result) {
   const existingIds = new Set(expenses.map((e) => e.id));
   const newCount = result.items.filter((e) => !existingIds.has(e.id)).length;
   const alreadyCount = result.items.length - newCount;
+  const fileHoldings = result.holdings ?? [];
+  const newHoldings = fileHoldings.filter((h) => !findHolding(h.id)).length;
 
-  if (result.items.length === 0 && !result.opening) {
+  if (result.items.length === 0 && !result.opening && fileHoldings.length === 0) {
     importSummary.textContent = `Couldn't import anything from ${result.fileName}.`;
   } else {
     let summary = `${result.fileName}: found ${countLabel(result.items.length)} ` +
       `(${newCount} new, ${alreadyCount} already in the app).`;
+    if (fileHoldings.length) {
+      summary += ` It has ${fileHoldings.length === 1 ? '1 holding' : `${fileHoldings.length} holdings`}` +
+        ` (${newHoldings} new).`;
+    }
     if (result.otherCount > 0) summary += ` ${result.otherCount} with an unknown category will be filed under Other.`;
     if (result.opening) summary += ' It also has an opening balance, which "Replace all" restores.';
     if (expenses.length > 0) summary += ` "Replace all" deletes your current ${countLabel(expenses.length)} first.`;
@@ -1333,10 +1693,12 @@ function showImportPreview(result) {
   }
 
   // Only offer the choices that make sense
-  importMergeBtn.hidden = result.items.length === 0;
-  importMergeBtn.disabled = newCount === 0;
-  importMergeBtn.textContent = newCount === 0 ? 'Nothing new to add' : `Add ${newCount} new`;
-  importReplaceBtn.hidden = result.items.length === 0 && !result.opening;
+  importMergeBtn.hidden = result.items.length === 0 && fileHoldings.length === 0;
+  importMergeBtn.disabled = newCount === 0 && newHoldings === 0;
+  importMergeBtn.textContent = newCount === 0 && newHoldings === 0
+    ? 'Nothing new to add'
+    : `Add ${newCount + newHoldings} new`;
+  importReplaceBtn.hidden = result.items.length === 0 && !result.opening && fileHoldings.length === 0;
   importReplaceBtn.textContent = 'Replace all';
   importReplaceBtn.className = 'btn btn-danger';
   replaceArmed = false;
@@ -1367,16 +1729,24 @@ function closeImportPreview() {
 function applyImport(mode) {
   if (!pendingImport) return;
   const { items } = pendingImport;
+  const fileHoldings = pendingImport.holdings ?? [];
   let message;
 
   if (mode === 'merge') {
     const existingIds = new Set(expenses.map((e) => e.id));
     const newOnes = items.filter((e) => !existingIds.has(e.id));
+    const newHoldings = fileHoldings.filter((h) => !findHolding(h.id));
     expenses = expenses.concat(newOnes);
+    holdings = holdings.concat(newHoldings);
     message = `Added ${countLabel(newOnes.length)} from the file.`;
+    if (newHoldings.length) message += ` Added ${newHoldings.length === 1 ? '1 holding' : `${newHoldings.length} holdings`}.`;
   } else {
-    expenses = items;
-    message = `Replaced your entries with the ${countLabel(items.length)} from the file.`;
+    // A full backup (or any file with holdings) brings its holdings; otherwise yours stay
+    if (fileHoldings.length || pendingImport.opening) holdings = fileHoldings;
+    // Transfers whose holding is gone now can't be shown, so they're left out
+    const ids = new Set(holdings.map((h) => h.id));
+    expenses = items.filter((e) => e.type !== 'transfer' || ids.has(e.holding));
+    message = `Replaced your entries with the ${countLabel(expenses.length)} from the file.`;
     // A full backup brings its opening balance back too
     if (pendingImport.opening) {
       opening = pendingImport.opening;
@@ -1384,6 +1754,7 @@ function applyImport(mode) {
     }
   }
 
+  saveHoldings(holdings);
   saveExpenses(expenses); // same pattern as always: change, save, redraw
   renderList();
   closeImportPreview();
@@ -1441,58 +1812,134 @@ function yesterdayString() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-// The type the sheet is set to ('expense' or 'income'), and each type's last picked chip
+// The type the sheet is set to ('expense', 'income' or 'transfer'), and each type's last picked chip
+// (for a transfer: the holding's id)
 let sheetType = 'expense';
-const lastPicked = { expense: 'Food', income: 'Allowance' };
+const lastPicked = { expense: 'Food', income: 'Allowance', transfer: null };
 // Editing an "Adjustment" entry: there's no chip for it, so it keeps that category unless you pick one
 let editingAdjustment = false;
+// Editing a transfer of a closed holding: that holding still gets a chip, so the edit can keep it
+let editingHoldingId = null;
+
+// The holdings a transfer can pick: the open ones (and the one being edited, even if it's closed)
+function transferChoices() {
+  return holdings.filter((h) => !h.closed || h.id === editingHoldingId);
+}
+
+// The values of the chips for a type: category names, or holding ids for a transfer
+function chipValuesFor(type) {
+  return type === 'transfer' ? transferChoices().map((h) => h.id) : categoriesFor(type);
+}
+
+// Ticks the radio with this name and value in the add / edit form. (form.elements.x.value = …
+// doesn't work when there's only ONE radio with that name, which can happen with one holding.)
+function checkRadio(name, value) {
+  const radio = form.querySelector(`input[name="${name}"][value="${CSS.escape(value)}"]`);
+  if (radio) radio.checked = true;
+}
+
+// The value of the ticked radio with this name, or '' if none is ticked
+function checkedValue(name) {
+  return form.querySelector(`input[name="${name}"]:checked`)?.value ?? '';
+}
 
 // Builds the category chips for a type (again every time the type changes):
 //   <input type="radio" name="category" id="cat-expense-food" value="Food" class="visually-hidden">
 //   <label for="cat-expense-food" class="chip">Food</label>
+// For a transfer there's one chip per holding (its value is the holding's id, its label the name).
 function buildCategoryChips(type) {
   categoryChips.innerHTML = '';
-  for (const category of categoriesFor(type)) {
-    const id = `cat-${type}-${category.toLowerCase().replace(/\s+/g, '-')}`;
+  const chips = type === 'transfer'
+    ? transferChoices().map((h) => ({ value: h.id, text: h.name }))
+    : categoriesFor(type).map((c) => ({ value: c, text: c }));
+  for (const { value, text } of chips) {
+    const id = `cat-${type}-${value.toLowerCase().replace(/[^\w-]+/g, '-')}`;
     const radio = document.createElement('input');
     radio.type = 'radio';
     radio.name = 'category';
     radio.id = id;
-    radio.value = category;
+    radio.value = value;
     radio.className = 'visually-hidden';
-    const label = makeElement('label', 'chip', category);
+    // The text in its own span, so a long holding name can end in "…" instead of spilling out
+    const label = makeElement('label', 'chip', '');
+    label.append(makeElement('span', 'chip-text', text));
     label.htmlFor = id;
     categoryChips.append(radio, label);
   }
 }
 
-// Sets the sheet to Expense or Income: the chips, the ₱ / +₱ in front of the amount, the title,
-// the buttons. The amount, date and note stay as they are.
+// Sets the sheet to Expense, Income or Move: the chips, the ₱ / +₱ in front of the amount, the
+// title, the buttons. The amount, date and note stay as they are.
 function setSheetType(type, category) {
   sheetType = type;
-  form.elements.type.value = type;
+  checkRadio('type', type);
   form.dataset.type = type; // the CSS colours the band, chips and amount by type
   buildCategoryChips(type);
-  const pick = category ?? lastPicked[type];
-  if (pick && categoriesFor(type).includes(pick)) form.elements.category.value = pick;
+  const values = chipValuesFor(type);
+  const pick = category ?? lastPicked[type] ?? values[0];
+  if (pick && values.includes(pick)) checkRadio('category', pick);
+  else if (type === 'transfer' && values.length) checkRadio('category', values[0]);
   amountPrefix.textContent = type === 'income' ? '+₱' : '₱';
+  directionGroup.hidden = type !== 'transfer';
+  categoryLegend.textContent = type === 'transfer' ? 'Holding' : 'Category';
   updateSheetTexts();
+  updateMoveWarning();
   fitAmount();
 }
 
+const SHEET_TEXTS = {
+  expense: {
+    title: 'New expense', edit: 'Edit expense', submit: 'Add to the books',
+    peek: 'How much we talking?', delete: 'Delete expense', question: 'Delete this expense?',
+  },
+  income: {
+    title: 'New income', edit: 'Edit income', submit: 'Add income to the books',
+    peek: 'Money in? Love that.', delete: 'Delete income', question: 'Delete this income?',
+  },
+  transfer: {
+    title: 'Move money', edit: 'Edit transfer', submit: 'Move it',
+    peek: 'Still yours. Just moving.', delete: 'Delete transfer', question: 'Delete this transfer?',
+  },
+};
+
 function updateSheetTexts() {
-  const income = sheetType === 'income';
+  const texts = SHEET_TEXTS[sheetType];
   if (editingId) {
-    sheetTitle.textContent = income ? 'Edit income' : 'Edit expense';
+    sheetTitle.textContent = texts.edit;
     submitBtn.textContent = 'Save changes';
     peekBubble.textContent = 'Fixing the books.';
   } else {
-    sheetTitle.textContent = income ? 'New income' : 'New expense';
-    submitBtn.textContent = income ? 'Add income to the books' : 'Add to the books';
-    peekBubble.textContent = income ? 'Money in? Love that.' : 'How much we talking?';
+    sheetTitle.textContent = texts.title;
+    submitBtn.textContent = texts.submit;
+    peekBubble.textContent = texts.peek;
   }
-  deleteBtn.textContent = income ? 'Delete income' : 'Delete expense';
-  deleteQuestion.textContent = income ? 'Delete this income?' : 'Delete this expense?';
+  deleteBtn.textContent = texts.delete;
+  deleteQuestion.textContent = texts.question;
+}
+
+// Move only: a heads-up (not an error) when the amount is more than the cash you have, or more
+// than the holding's estimated value. The entry being edited is left out, so it doesn't count twice.
+function updateMoveWarning() {
+  let text = '';
+  const amount = parseAmount(amountInput.value);
+  if (sheetType === 'transfer' && amount !== null) {
+    const original = editingId ? expenses.find((e) => e.id === editingId) : null;
+    if (checkedValue('direction') === 'out') {
+      const holding = findHolding(checkedValue('category'));
+      if (holding) {
+        let value = holdingValue(holding, todayString());
+        if (original?.type === 'transfer' && original.holding === holding.id) {
+          value += original.direction === 'out' ? original.amount : -original.amount;
+        }
+        if (amount > value + 0.005) text = `That's more than its estimated value (${formatBalance(value)}).`;
+      }
+    } else {
+      const cash = balanceAt(null) - (original ? signedAmount(original) : 0);
+      if (amount > cash + 0.005) text = `That's more than your cash (${formatBalance(cash)}). You can still save it.`;
+    }
+  }
+  moveWarning.textContent = text;
+  moveWarning.hidden = !text;
 }
 
 // Ticks the When chip that matches a date: Today, Yesterday, or Pick a date (and shows the picker)
@@ -1542,12 +1989,14 @@ function showDeleteConfirm(show) {
 let sheetOpener = null;
 
 // Opens the sheet. With an id: edit that entry. Without: a new one (an expense, or income
-// when the list is showing Income).
-function openSheet(id) {
+// when the list is showing Income). preset starts a new transfer from the Holdings sheet:
+// { holding, direction, amount, opener } (opener = the button to give focus back to).
+function openSheet(id, preset = null) {
   const expense = id ? expenses.find((e) => e.id === id) : null;
   editingId = expense ? expense.id : null;
   editingAdjustment = Boolean(expense && isAdjustment(expense));
-  sheetOpener = expense ? { rowId: expense.id } : { button: addBtn };
+  editingHoldingId = expense?.type === 'transfer' ? expense.holding : null;
+  sheetOpener = expense ? { rowId: expense.id } : { button: preset?.opener ?? addBtn };
 
   form.reset();
   showAmountError(false);
@@ -1555,20 +2004,36 @@ function openSheet(id) {
   deleteBtn.hidden = false;
   deleteArea.hidden = !expense;
 
+  // "Move" is only offered once there's a holding to move money to (or when editing a transfer)
+  const canMove = activeHoldings().length > 0 || editingHoldingId !== null;
+  transferTypeLabel.hidden = !canMove;
+  transferTypeRadio.disabled = !canMove;
+
   if (expense) {
     amountInput.value = String(expense.amount);
-    // An adjustment has no chip (none is ticked); any other category that isn't a chip -> Other
-    const known = categoriesFor(expense.type).includes(expense.category);
-    setSheetType(expense.type, known ? expense.category : (editingAdjustment ? null : 'Other'));
-    if (editingAdjustment) {
-      for (const radio of categoryChips.querySelectorAll('input')) radio.checked = false;
+    if (expense.type === 'transfer') {
+      setSheetType('transfer', expense.holding);
+      checkRadio('direction', expense.direction === 'out' ? 'out' : 'in');
+    } else {
+      // An adjustment has no chip (none is ticked); any other category that isn't a chip -> Other
+      const known = categoriesFor(expense.type).includes(expense.category);
+      setSheetType(expense.type, known ? expense.category : (editingAdjustment ? null : 'Other'));
+      if (editingAdjustment) {
+        for (const radio of categoryChips.querySelectorAll('input')) radio.checked = false;
+      }
     }
     setWhen(expense.date);
     noteInput.value = expense.note;
+  } else if (preset) {
+    if (preset.amount) amountInput.value = String(preset.amount);
+    checkRadio('direction', preset.direction === 'out' ? 'out' : 'in');
+    setSheetType('transfer', preset.holding);
+    setWhen(todayString());
   } else {
     setSheetType(filters.type === 'income' ? 'income' : 'expense');
     setWhen(todayString());
   }
+  updateMoveWarning();
   updateNoteCount();
 
   showSheet(sheet);
@@ -2138,6 +2603,338 @@ recapBtn.addEventListener('click', function () {
   showRecap(filters.month, true);
 });
 
+// ===== 6h. Holdings =====
+// The Holdings sheet lists each holding with its estimated value; tapping one opens the holding
+// sheet on top of it (edit, enter the actual value, withdraw all, close or delete). "Move money"
+// opens the add sheet on Move. Everything is redrawn by renderList(), like the rest of the page.
+
+// The net worth line on the ticket: cash + every holding, on the day the screen is on.
+// Only once you have a holding, so nothing changes until you use the feature.
+function renderNetworth(balance) {
+  networthBtn.hidden = holdings.length === 0;
+  if (!holdings.length) return;
+  const invested = investedAt(screenDate());
+  const worth = formatBalance(balance + invested);
+  networthBtn.textContent = '';
+  networthBtn.append(
+    makeElement('span', 'networth-label', 'Net worth '),
+    makeElement('strong', 'networth-value', worth),
+    makeElement('span', 'networth-label', ` · ${formatBalance(invested)} invested`)
+  );
+  networthBtn.setAttribute('aria-label',
+    `Net worth ${worth}, ${formatBalance(invested)} invested. Open holdings`);
+}
+
+// Fills the Holdings sheet: the summary on top, then one row per open holding
+function renderHoldings() {
+  const today = todayString();
+  const open = activeHoldings();
+  const cash = balanceAt(null);
+  const invested = investedAt(today);
+  const putIn = open.reduce((sum, h) => sum + holdingPutIn(h, today), 0);
+
+  holdingsSummary.textContent = '';
+  holdingsSummary.hidden = open.length === 0;
+  if (open.length) {
+    const top = makeElement('div', 'holdings-total', '');
+    top.append(
+      makeElement('span', 'holdings-total-label', 'Invested, est.'),
+      makeElement('strong', 'holdings-total-value', formatBalance(invested))
+    );
+    const lines = makeElement('p', 'holdings-lines', '');
+    lines.append(
+      makeElement('span', '', `Put in ${formatBalance(putIn)} · Gain ${formatGain(invested - putIn)}`),
+      makeElement('span', '', `Cash ${formatBalance(cash)} · Net worth ${formatBalance(cash + invested)}`)
+    );
+    holdingsSummary.append(top, lines);
+  }
+
+  holdingsList.innerHTML = '';
+  for (const holding of open) {
+    const value = holdingValue(holding, today);
+    const gain = value - holdingPutIn(holding, today);
+
+    const item = makeElement('li', '', '');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'holding-row';
+    button.dataset.holding = holding.id;
+
+    const info = makeElement('span', 'expense-info', '');
+    info.append(
+      makeElement('span', 'expense-title', holding.name),
+      makeElement('span', 'expense-meta', `${holding.kind} · ${rateText(holding)}`),
+      makeElement('span', 'expense-meta', heldText(holding))
+    );
+    const amounts = makeElement('span', 'holding-amounts', '');
+    const valueLine = makeElement('span', 'holding-value-text', formatBalance(value));
+    valueLine.append(makeElement('small', 'est', ' est.'));
+    amounts.append(valueLine, makeElement('span', 'expense-meta', `${formatGain(gain)} gain`));
+    button.append(info, amounts);
+    button.setAttribute('aria-label',
+      `${holding.name}, ${holding.kind}, ${rateText(holding)}, ${lowerFirst(heldText(holding))}. ` +
+      `Estimated ${formatBalance(value)}, ${formatGain(gain)} gain. Edit`);
+    item.append(button);
+    holdingsList.append(item);
+  }
+
+  holdingsEmpty.hidden = open.length > 0;
+  holdingsMoveBtn.disabled = open.length === 0;
+}
+
+function openHoldings() {
+  renderHoldings();
+  showSheet(holdingsSheet);
+  holdingsSheet.focus();
+  holdingsSheet.querySelector('.sheet-scroll').scrollTop = 0;
+}
+
+// Where focus goes when the Holdings sheet closes: the link or the net worth line that opened it
+let holdingsOpener = null;
+
+holdingsBtn.addEventListener('click', function () {
+  holdingsOpener = holdingsBtn;
+  openHoldings();
+});
+networthBtn.addEventListener('click', function () {
+  holdingsOpener = networthBtn;
+  openHoldings();
+});
+holdingsClose.addEventListener('click', () => dismissSheet(holdingsSheet));
+holdingsSheet.addEventListener('close', () => (holdingsOpener ?? holdingsBtn).focus({ preventScroll: true }));
+
+holdingsMoveBtn.addEventListener('click', function () {
+  openSheet(null, { opener: holdingsMoveBtn });
+});
+
+holdingsAddBtn.addEventListener('click', () => openHolding(null, holdingsAddBtn));
+
+holdingsList.addEventListener('click', function (event) {
+  const row = event.target.closest('button[data-holding]');
+  if (row) openHolding(row.dataset.holding, row);
+});
+
+// ----- The holding sheet: add or edit one holding -----
+
+// The holding being edited, or null when adding a new one
+let editingHolding = null;
+// Focus goes back here when the sheet closes
+let holdingOpener = null;
+
+// Kind chips, built once: Bank, MP2, Bonds (RTB), Fund, Other
+for (const kind of HOLDING_KINDS) {
+  const id = `kind-${kind.toLowerCase().replace(/[^\w]+/g, '-')}`;
+  const radio = document.createElement('input');
+  radio.type = 'radio';
+  radio.name = 'kind';
+  radio.id = id;
+  radio.value = kind;
+  radio.className = 'visually-hidden';
+  const label = makeElement('label', 'chip', kind);
+  label.htmlFor = id;
+  holdingKindChips.append(radio, label);
+}
+
+function pickKind(kind) {
+  const radio = holdingForm.querySelector(`input[name="kind"][value="${CSS.escape(kind)}"]`);
+  if (radio) radio.checked = true;
+}
+
+// Accepts "6", "7.12" or "0": a rate from 0 to 100 with up to 2 decimals (a "%" is fine too).
+// Empty counts as 0. Returns the number, or null.
+function parseRate(text) {
+  const cleaned = text.replace(/[%\s]/g, '');
+  if (cleaned === '') return 0;
+  if (!/^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(cleaned)) return null;
+  const rate = Number(cleaned);
+  return rate <= 100 ? rate : null;
+}
+
+// Fills in the line about the estimate, and which remove button (if any) to offer.
+// No transfers yet: it can be deleted. Emptied (worth under ₱1): it can be closed.
+// Otherwise: withdraw first.
+function renderHoldingDetails(holding) {
+  const today = todayString();
+  const value = holdingValue(holding, today);
+  const putIn = holdingPutIn(holding, today);
+  holdingValueLine.textContent = '';
+  holdingValueLine.append(
+    makeElement('strong', '', `${formatBalance(value)} est.`),
+    makeElement('span', '', ` · put in ${formatBalance(putIn)} · ${formatGain(value - putIn)} gain`),
+    makeElement('span', 'holding-held', heldText(holding))
+  );
+  holdingActual.placeholder = String(Math.round(value));
+  holdingWithdrawBtn.hidden = value < 1;
+
+  const hasTransfers = expenses.some((e) => e.type === 'transfer' && e.holding === holding.id);
+  const canDelete = !hasTransfers;
+  const canClose = hasTransfers && Math.abs(value) < 1;
+  holdingRemoveBtn.hidden = !(canDelete || canClose);
+  holdingRemoveBtn.textContent = canDelete ? 'Delete holding' : 'Close holding';
+  holdingRemoveQuestion.textContent = canDelete
+    ? 'Delete this holding?'
+    : 'Close it? Its transfers stay in your list.';
+  holdingRemoveYes.textContent = canDelete ? 'Yes, delete' : 'Yes, close';
+  holdingRemoveHint.hidden = canDelete || canClose;
+  holdingRemoveConfirm.hidden = true;
+}
+
+function openHolding(id, opener) {
+  editingHolding = id ? findHolding(id) : null;
+  holdingOpener = opener;
+  holdingForm.reset();
+  for (const [field, input, error] of [
+    [null, holdingNameInput, holdingNameError],
+    [holdingRateField, holdingRate, holdingRateError],
+    [holdingExistingField, holdingExisting, holdingExistingError],
+    [holdingActualField, holdingActual, holdingActualError],
+  ]) {
+    error.hidden = true;
+    field?.classList.remove('invalid');
+    input.removeAttribute('aria-invalid');
+  }
+  holdingActualStatus.textContent = '';
+
+  const h = editingHolding;
+  holdingTitle.textContent = h ? 'Edit holding' : 'New holding';
+  holdingSubmit.textContent = h ? 'Save changes' : 'Add holding';
+  holdingExistingSection.hidden = Boolean(h);
+  holdingValueSection.hidden = !h;
+  holdingRemoveArea.hidden = !h;
+  if (h) {
+    holdingNameInput.value = h.name;
+    pickKind(h.kind);
+    holdingRate.value = h.rate ? String(h.rate) : '';
+    holdingTaxed.checked = h.taxed;
+    renderHoldingDetails(h);
+  } else {
+    pickKind('Bank');
+    holdingTaxed.checked = TAXED_BY_DEFAULT.includes('Bank');
+  }
+
+  showSheet(holdingSheet);
+  holdingSheet.querySelector('.sheet-scroll').scrollTop = 0;
+  if (h) holdingSheet.focus();
+  else holdingNameInput.focus();
+}
+
+// A new holding: picking a kind sets the tax chip to what's usual for it (you can still change it)
+holdingKindChips.addEventListener('change', function (event) {
+  if (!editingHolding) holdingTaxed.checked = TAXED_BY_DEFAULT.includes(event.target.value);
+});
+
+function showHoldingError(field, input, error, show) {
+  error.hidden = !show;
+  field?.classList.toggle('invalid', show);
+  input.setAttribute('aria-invalid', String(show));
+}
+
+holdingForm.addEventListener('submit', function (event) {
+  event.preventDefault();
+  const name = holdingNameInput.value.trim();
+  const rate = parseRate(holdingRate.value);
+  const existingText = holdingExisting.value.trim();
+  const existing = existingText === '' ? 0 : parseAmount(existingText);
+
+  showHoldingError(null, holdingNameInput, holdingNameError, !name);
+  showHoldingError(holdingRateField, holdingRate, holdingRateError, rate === null);
+  const existingBad = !editingHolding && existing === null;
+  showHoldingError(holdingExistingField, holdingExisting, holdingExistingError, existingBad);
+  if (!name) { holdingNameInput.focus(); return; }
+  if (rate === null) { holdingRate.focus(); return; }
+  if (existingBad) { holdingExisting.focus(); return; }
+
+  const kind = holdingForm.querySelector('input[name="kind"]:checked')?.value || 'Other';
+  const changes = { name, kind, rate, taxed: holdingTaxed.checked };
+  if (editingHolding) {
+    holdings = holdings.map((h) => (h.id === editingHolding.id ? { ...h, ...changes } : h));
+  } else {
+    holdings = holdings.concat({
+      id: makeId(), ...changes, created: todayString(), existing, actual: null, closed: false,
+    });
+  }
+  saveHoldings(holdings);
+  renderList();
+  const wasEditing = Boolean(editingHolding);
+  dismissSheet(holdingSheet);
+  showToast(wasEditing ? 'Changes saved' : 'Holding added', { vinyl: true });
+});
+
+// "Update": the real value from your bank's app becomes the new starting point for the estimate.
+// It doesn't touch your cash: the money was already in the holding.
+function updateHoldingActual() {
+  const value = parseBalance(holdingActual.value);
+  if (value === null || value < 0) {
+    showHoldingError(holdingActualField, holdingActual, holdingActualError, true);
+    holdingActual.focus();
+    return;
+  }
+  showHoldingError(holdingActualField, holdingActual, holdingActualError, false);
+  // time: when you typed it, so a transfer made later the same day still counts on top of it
+  const actual = { value, date: todayString(), time: Date.now() };
+  holdings = holdings.map((h) => (h.id === editingHolding.id ? { ...h, actual } : h));
+  editingHolding = findHolding(editingHolding.id);
+  saveHoldings(holdings);
+  renderList();
+  renderHoldingDetails(editingHolding);
+  holdingActual.value = '';
+  holdingActualStatus.textContent = `Updated to ${formatBalance(value)}.`;
+}
+
+holdingActualSave.addEventListener('click', updateHoldingActual);
+holdingActual.addEventListener('keydown', function (event) {
+  if (event.key === 'Enter') {
+    event.preventDefault(); // don't also submit the form
+    updateHoldingActual();
+  }
+});
+
+// "Withdraw all to cash": the add sheet on Move, filled in with everything it's worth
+holdingWithdrawBtn.addEventListener('click', function () {
+  const holding = editingHolding;
+  const value = holdingValue(holding, todayString());
+  dismissSheet(holdingSheet);
+  openSheet(null, { holding: holding.id, direction: 'out', amount: value, opener: holdingsMoveBtn });
+});
+
+holdingRemoveBtn.addEventListener('click', function () {
+  holdingRemoveBtn.hidden = true;
+  holdingRemoveConfirm.hidden = false;
+  holdingRemoveNo.focus(); // the safe choice, like Delete
+});
+holdingRemoveNo.addEventListener('click', function () {
+  holdingRemoveConfirm.hidden = true;
+  holdingRemoveBtn.hidden = false;
+  holdingRemoveBtn.focus();
+});
+holdingRemoveYes.addEventListener('click', function () {
+  const id = editingHolding.id;
+  const hasTransfers = expenses.some((e) => e.type === 'transfer' && e.holding === id);
+  // With transfers it's only closed (kept, so those rows still show its name); without, it's deleted
+  holdings = hasTransfers
+    ? holdings.map((h) => (h.id === id ? { ...h, closed: true } : h))
+    : holdings.filter((h) => h.id !== id);
+  saveHoldings(holdings);
+  holdingOpener = holdingsAddBtn; // its row is gone
+  renderList();
+  dismissSheet(holdingSheet);
+  showToast(hasTransfers ? 'Holding closed' : 'Holding deleted');
+});
+
+holdingClose.addEventListener('click', () => dismissSheet(holdingSheet));
+holdingSheet.addEventListener('close', function () {
+  editingHolding = null;
+  const opener = holdingOpener;
+  holdingOpener = null;
+  // Back to the row that opened it (found again: the list was redrawn), else "+ Add holding"
+  const id = opener?.dataset?.holding;
+  const row = id ? holdingsList.querySelector(`button[data-holding="${CSS.escape(id)}"]`) : null;
+  // (Not when the add sheet just opened on top, from "Withdraw all": its amount keeps the focus)
+  if (holdingsSheet.open && !sheet.open) {
+    (row || (opener?.isConnected ? opener : holdingsAddBtn)).focus({ preventScroll: true });
+  }
+});
+
 // ===== 7. Events: react to what the user does =====
 form.addEventListener('submit', function (event) {
   // By default a form reloads the page when submitted. We stop that.
@@ -2154,13 +2951,24 @@ form.addEventListener('submit', function (event) {
     setWhen(todayString());
   }
 
+  const picked = checkedValue('category');
+  const transfer = sheetType === 'transfer';
+  if (transfer && !findHolding(picked)) {
+    showToast('Pick a holding first');
+    return;
+  }
+
   const values = {
     type: sheetType,
     amount,
     // No chip ticked: only possible for an adjustment, which keeps its category
-    category: form.elements.category.value || (editingAdjustment ? ADJUSTMENT : 'Other'),
+    category: transfer ? TRANSFER : picked || (editingAdjustment ? ADJUSTMENT : 'Other'),
     date: dateInput.value,
     note: noteInput.value.trim(),
+    // Only a transfer has these. undefined drops them (JSON leaves undefined out) when an edit
+    // turns a transfer into an expense or income.
+    holding: transfer ? picked : undefined,
+    direction: transfer ? (checkedValue('direction') === 'out' ? 'out' : 'in') : undefined,
   };
 
   // The screen shows one month. If this entry is in another month, or the list is filtered to
@@ -2183,13 +2991,14 @@ form.addEventListener('submit', function (event) {
   }
 
   closeSheet();
-  showToast(wasEditing ? 'Changes saved' : `${values.type === 'income' ? 'Income' : 'Expense'} saved`, { vinyl: true });
+  showToast(wasEditing ? 'Changes saved' : `${typeName(values)} saved`, { vinyl: true });
 });
 
 // Typing in the amount clears the error as soon as it's fixed
 amountInput.addEventListener('input', function () {
   if (!amountError.hidden && parseAmount(amountInput.value) !== null) showAmountError(false);
   fitAmount();
+  updateMoveWarning();
 });
 
 // A long amount (1250000.50) must stay readable in the field: step the font down
@@ -2208,6 +3017,9 @@ form.addEventListener('change', function (event) {
     setSheetType(event.target.value);
   } else if (event.target.name === 'category') {
     lastPicked[sheetType] = event.target.value;
+    updateMoveWarning();
+  } else if (event.target.name === 'direction') {
+    updateMoveWarning();
   }
 });
 
@@ -2534,6 +3346,8 @@ if ('serviceWorker' in navigator) {
 setupSheet(sheet);
 setupSheet(settingsSheet);
 setupSheet(openingSheet);
+setupSheet(holdingsSheet);
+setupSheet(holdingSheet);
 setupSwipeToDelete();
 askToKeepStorage();
 renderList();

@@ -1,8 +1,8 @@
 # Matt's Club (₱)
 
-A personal money tracker that runs entirely in your browser: log what you spend and what you earn in Philippine pesos, and always see your balance. Everything is saved on your own device, so there's no account, no server, and no internet needed once it's installed.
+A personal money tracker that runs entirely in your browser: log what you spend and what you earn in Philippine pesos, keep track of your savings and investments, and always see your balance and net worth. Everything is saved on your own device, so there's no account, no server, and no internet needed once it's installed.
 
-The look is **Matt's Club**: a members' club with a varsity-jacket streak. Cream paper, forest green, burgundy and a little gold, with money set in a classic serif like a ledger.
+The look is **Matt's Club**: a members' club with a varsity-jacket streak, hosted by a monkey. Pale paper, deep navy and one bright yellow, with money set in a classic serif like a ledger.
 
 Built step by step as a learning project for working with AI coding agents. The design spec it was built from is [`DESIGN.md`](DESIGN.md).
 
@@ -19,7 +19,7 @@ Built step by step as a learning project for working with AI coding agents. The 
 
 **Adding and editing**
 - **"★ Add to the books"** opens a sheet that slides up. Switch between **Expense** and **Income**, type the amount, tap a **category chip** and **Today / Yesterday / Pick a date**, and add an optional **note** (up to 200 characters).
-- Expense categories: Food, Transport, Bills, Shopping, Health, Nights out, School, Other. Income: Allowance, Salary, Gift, Sold something, Other.
+- Expense categories: Food, Transport, Bills, Shopping, Health, Nights out, School, Other. Income: Allowance, Salary, Internship, Side hustle, Interest/dividends, Gift, Sold something, Other.
 - **Tap any row to edit it.** Delete from the edit sheet ("Delete this expense?"), or **swipe a row to the left**. Either way, a toast offers **Undo** for 5 seconds.
 - Sheets can be **dragged down to close**, or closed with ×, Esc, or a tap outside. Nothing is saved unless you tap Save.
 
@@ -27,8 +27,16 @@ Built step by step as a learning project for working with AI coding agents. The 
 - On first use the app asks **"How much money do you have right now?"** so the balance starts right.
 - **Backup & settings** has an optional **monthly budget** and **Actual balance**: type what you really have, and the difference is logged as a "Balance adjusted" entry (it counts in the balance, but not in spending, the budget or the record).
 
+**Holdings and net worth**
+- A **holding** is money that's still yours but isn't cash: a digital bank, Pag-IBIG MP2, bonds (RTB), a fund. Add one from **Holdings** (under the ticket) with its name, kind, **rate (% a year)** and whether **20% tax** is withheld on the interest (on by default for Bank and Bonds, off for MP2). Money that's already in it can be entered too; it isn't taken from your cash.
+- **Move money** (the third tab, **Move**, in the add sheet, or the button in Holdings) moves cash into a holding or back. A transfer changes your **cash balance** but is never counted as earned or spent, so the budget, the record and the recap don't change. Transfers show in the list as **⇄ ₱10,000** rows, and can be edited, swiped away and undone like any entry.
+- Each holding shows an **estimated value** ("est."), grown from what you put in at its rate, and the gain so far. Tap a holding to type its **actual value** from your bank or Pag-IBIG app; the estimate continues from that number. Your cash doesn't change.
+- **Withdraw all to cash** fills in a transfer for everything it's worth. A holding with no transfers can be **deleted**; an emptied one can be **closed** (it's kept, so its old transfers still show its name).
+- Once you have a holding, the ticket shows **"Net worth ₱47,336 · ₱15,036 invested"** (cash + holdings). For an earlier month, it's the net worth at the end of that month. Tap it to open Holdings.
+- Interest that's paid out to you (an RTB coupon, an MP2 payout you withdraw) goes in as **Interest/dividends** income instead, so it counts as earned.
+
 **Backup (CSV)**
-- **Export** everything (or one month) to a CSV file that opens in Excel or Google Sheets. A full export also carries your opening balance.
+- **Export** everything (or one month) to a CSV file that opens in Excel or Google Sheets. A full export also carries your opening balance and your holdings.
 - **Import** a CSV to restore a backup or add entries from a spreadsheet. Every row is checked first, and a preview lets you **add only new ones** or **replace all**.
 - A **backup reminder** appears under the list when it's been 14+ days since your last full export and you've added entries since.
 
@@ -97,15 +105,18 @@ The `expenses` array in `app.js` is the **single source of truth** (it holds inc
 2. **Save** it (`saveExpenses`).
 3. **Redraw** the page (`renderList`, which also redraws the ticket and the record).
 
-Each entry looks like `{ id, type, amount, category, date, note }`. `type` is `'expense'` or `'income'`, and `amount` is always positive. Filters, sorting and the record **change the view, not the data**: they work on copies, so the saved array is never reordered or trimmed by them.
+Each entry looks like `{ id, type, amount, category, date, note }`. `type` is `'expense'`, `'income'` or `'transfer'`, and `amount` is always positive. A transfer also has `holding` (the holding's id) and `direction` (`'in'` = cash → holding, `'out'` = holding → cash).
+
+Holdings live in their own array, `holdings`: `{ id, name, kind, rate, taxed, created, existing, actual, closed }`. A holding's value is never stored: `holdingValue()` works it out from `existing` (or the last `actual` value) and the holding's transfers, each growing at the rate from its own day. Filters, sorting and the record **change the view, not the data**: they work on copies, so the saved array is never reordered or trimmed by them.
 
 ### `app.js`, section by section
 
 1. **Find elements**: grabs everything the code needs by its `id`.
 2. **Categories**: `CATEGORIES` and `INCOME_CATEGORIES`, the one place each list lives (the chips, the record and CSV import all use them). `ADJUSTMENT` is the category for balance adjustments.
    - **2b. Storage**: `loadExpenses()` / `saveExpenses()` use `localStorage` (as **JSON**, inside `try/catch`). Loading also updates old data once: entries without a `type` become expenses, and "Entertainment" becomes "Nights out". The same file stores the `filters`, `budget`, `openingBalance` and `lastBackup`.
+   - **2c. Holdings**: `HOLDING_KINDS`, `loadHoldings()` / `saveHoldings()`, and `cleanHolding()`, which checks a holding read from storage or a CSV.
 3. **State**: `expenses`, `editingId` (which entry the sheet is editing), `filters` (month, category, type), `budget` and `opening`.
-4. **Helpers**: dates in your local time (`todayString()`, `dayLabel()` for "Today"/"Wednesday"), money (`formatPeso()`, `formatRowPeso()` drops ".00", `formatBalance()` uses a real minus sign), `balanceAt()`, the month pickers (`monthsWithExpenses()`, `fillMonthSelect()`), and `makeElement()`.
+4. **Helpers**: dates in your local time (`todayString()`, `dayLabel()` for "Today"/"Wednesday"), money (`formatPeso()`, `formatRowPeso()` drops ".00", `formatBalance()` uses a real minus sign), `balanceAt()` (cash: transfers count here), the holdings maths (`holdingValue()`, `holdingPutIn()`, `investedAt()`, `growth()`), the month pickers (`monthsWithExpenses()`, `fillMonthSelect()`), and `makeElement()`.
 5. **Render**: `renderList()` takes the month's entries newest first, keeps those that pass the filters, groups them by day, and builds each row with `makeExpenseRow()`.
    - **5a. The ticket** (`renderLightbox()`): the balance (with a count-up when you switch months), earned/spent, the budget bar, and the poker chip (`updatePokerChip()` / `chipFits()` keep it off the number). `fitTotal()` shrinks a very long balance.
    - **5b. The record** (`renderSpeakerPanel()`): `sumBy()` totals the month's spending by category, `percentsSummingTo100()` rounds the percents so they add up to exactly 100, and `recordGradient()` paints the label's pie by rank.
@@ -119,6 +130,7 @@ Each entry looks like `{ id, type, amount, category, date, note }`. `type` is `'
    - **6e. Swipe to delete**: `setupSwipeToDelete()`; up-and-down still scrolls, and a swipe never opens the editor.
    - **6f. Mottos**: the `MOTTOS` list (add your own) and one per day.
    - **6g. Monthly recap**: `maybeShowRecap()` shows it once per month (`recapSeen`); `showRecap()` fills it in, and `throwFlecks()` adds the disco ball's specks of light.
+   - **6h. Holdings**: `renderNetworth()` (the ticket's line), `renderHoldings()` (the Holdings sheet), and the holding sheet: `openHolding()`, saving, `updateHoldingActual()`, Withdraw all, and delete / close.
 7. **Events**: the form's `submit`, **one** tap listener on the whole list (*event delegation*), the pennant, the record's legend, the tabs, and the Add button.
    - **7b. Backup & settings**: the budget (saved as you type) and **Actual balance**.
    - **7c. Opening balance**: "How much money do you have right now?" (worked out backwards for existing entries).
@@ -150,7 +162,8 @@ In your browser's **localStorage**, for the address you opened the app from:
 
 | Key | What's in it |
 |---|---|
-| `expenses` | Every entry (expenses and income). |
+| `expenses` | Every entry (expenses, income and transfers). |
+| `holdings` | Your holdings (bank, MP2, bonds, funds). |
 | `openingBalance` | What you had when you started, `{ amount, date }`. |
 | `budget` | The monthly budget, if you set one. |
 | `filters` | The month, category and tab you last picked. |
@@ -170,6 +183,9 @@ In your browser's **localStorage**, for the address you opened the app from:
 - [x] Income, a running balance and a monthly budget.
 - [x] Installable app with offline support (PWA).
 - [x] Monthly recap.
+- [x] Holdings, transfers and net worth.
+- [ ] A savings goal with a progress bar and an estimated finish date.
+- [ ] A "what if" calculator: save ₱X a month at Y%.
 - [ ] Suggest past notes while typing, so repeat expenses take one tap.
 - [ ] Search across months.
 - [ ] Separate wallets (cash, GCash, bank).
