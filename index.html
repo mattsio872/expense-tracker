@@ -27,11 +27,11 @@
   <!-- iPhones use these instead of the manifest's icons and name on the home screen -->
   <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="Matt's Club">
-  <!-- "?v=23" is a version number. Browsers (and the service worker, sw.js) keep saved copies of
+  <!-- "?v=24" is a version number. Browsers (and the service worker, sw.js) keep saved copies of
        style.css and app.js, so after changing either file, add 1 here, on the app.js link below,
        AND to VERSION in sw.js. The new number makes it a new address, so the new file is downloaded
        instead of mixing new HTML with old CSS/JS. -->
-  <link rel="stylesheet" href="style.css?v=23">
+  <link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
   <header class="app-header">
@@ -156,6 +156,9 @@
   <footer class="app-footer">
     <!-- "Last backup 34 days ago · 12 new expenses": only when a backup is overdue -->
     <p id="backup-reminder" class="backup-reminder" hidden></p>
+    <!-- Opens the recap for the month the screen shows (pick a month with the pennant). The
+         recap also opens by itself once, at the start of each month, for the month before. -->
+    <button type="button" id="recap-btn" class="settings-link">This month’s recap</button>
     <!-- Opens the settings sheet (monthly budget + CSV backup) -->
     <button type="button" id="settings-btn" class="settings-link">Backup &amp; settings</button>
     <p id="offline-status" class="offline-status" aria-live="polite"></p>
@@ -431,14 +434,15 @@
       <h2 id="recap-title">October, done.</h2>
       <p class="recap-subtitle" id="recap-subtitle"></p>
 
-      <!-- The month's ticket: a cigar band reading "MONTH CLOSED", and the poker chip when the
-           month was under budget -->
-      <section class="lightbox recap-lightbox" aria-label="Last month">
-        <div class="cigar-band" aria-hidden="true"><span>★ MONTH CLOSED ★</span></div>
+      <!-- The month's ticket: a cigar band ("MONTH CLOSED", or "SO FAR" for this month), and
+           the poker chip when the month is under budget. The big number is what's left of the
+           budget (or, without a budget, money in minus money out). app.js fills it in. -->
+      <section class="lightbox recap-lightbox" id="recap-ticket" aria-label="Last month">
+        <div class="cigar-band" aria-hidden="true"><span id="recap-band">★ MONTH CLOSED ★</span></div>
         <span class="poker-chip" id="recap-chip" aria-hidden="true" hidden>
           <span class="poker-chip-inner"><span>UNDER<br>BUDGET</span></span>
         </span>
-        <p class="lightbox-label">Kept</p>
+        <p class="lightbox-label" id="recap-kept-label">Kept</p>
         <p class="lightbox-total recap-total"><strong id="recap-kept">₱0</strong></p>
         <!-- With a budget: how much of it was spent -->
         <div class="budget" id="recap-budget" hidden>
@@ -465,6 +469,6 @@
   </div>
 
   <!-- "defer" = run the script after the HTML above has loaded -->
-  <script src="app.js?v=23" defer></script>
+  <script src="app.js?v=24" defer></script>
 </body>
 </html>

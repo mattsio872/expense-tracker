@@ -34,6 +34,10 @@ const recapMotto = document.getElementById('recap-motto');
 const recapStart = document.getElementById('recap-start');
 const recapContent = document.getElementById('recap-content');
 const recapChip = document.getElementById('recap-chip');
+const recapTicket = document.getElementById('recap-ticket');
+const recapBand = document.getElementById('recap-band');
+const recapKeptLabel = document.getElementById('recap-kept-label');
+const recapBtn = document.getElementById('recap-btn');
 const disco = document.getElementById('disco');
 const flecks = document.getElementById('flecks');
 const budgetBox = document.getElementById('budget-box');
@@ -484,6 +488,8 @@ function renderLiveBadge() {
   const isLive = filters.month === currentMonth();
   liveLabel.textContent = `${formatMonthShort(filters.month).toUpperCase()} ’${filters.month.slice(2, 4)}`;
   liveBadge.classList.toggle('is-past', !isLive);
+  // The footer's recap link names the month it opens
+  recapBtn.textContent = isLive ? 'This month’s recap' : `${monthName(filters.month)} recap`;
   filterMonth.setAttribute('aria-label', `Month: ${monthNameWithYear(filters.month)}`);
 }
 
@@ -1976,6 +1982,7 @@ mottoBtn.addEventListener('click', function () {
 // The first time the app opens in a new month, if last month has entries: how it went.
 // Remembered in localStorage "recapSeen" (the month it was shown in), so it shows once.
 const RECAP_KEY = 'recapSeen';
+let recapOpener = null; // the footer link, when the recap was opened from it
 
 function loadRecapSeen() {
   try {
@@ -2001,20 +2008,40 @@ function maybeShowRecap() {
   if (expenses.some((e) => monthOf(e) === last)) showRecap(last);
 }
 
-// Fills in and opens the recap for a month ("2026-10")
-function showRecap(month) {
+// Fills in and opens the recap for a month ("2026-10"): the month before, once at the start of
+// a new month, or the month you're in from the footer link ("so far" instead of "done").
+function showRecap(month, fromLink = false) {
+  const isCurrent = month === currentMonth();
+  recapOpener = fromLink ? recapBtn : null; // where focus goes back to when it closes
   // Like the lightbox: real money in and out, without balance adjustments
   const entries = expenses.filter((e) => monthOf(e) === month && !isAdjustment(e));
   const earned = entries.filter((e) => e.type === 'income').reduce((sum, e) => sum + e.amount, 0);
   const spent = entries.filter((e) => e.type === 'expense').reduce((sum, e) => sum + e.amount, 0);
   const kept = earned - spent;
+  // What's left of the budget (below zero = over). Whole pesos, like the home ticket.
+  const left = budget !== null ? Math.round(budget) - Math.round(spent) : null;
 
-  recapTitle.textContent = `${monthName(month)}, done.`;
-  if (budget !== null && spent <= budget) recapSubtitle.textContent = 'You stayed under budget.';
-  else if (budget !== null) recapSubtitle.textContent = `${formatWholePeso(Math.round(spent) - Math.round(budget))} over budget.`;
-  else recapSubtitle.textContent = "Here's how it went.";
+  recapTitle.textContent = isCurrent ? `${monthName(month)} so far.` : `${monthName(month)}, done.`;
+  if (left !== null && left >= 0) {
+    recapSubtitle.textContent = isCurrent ? 'Under budget so far.' : 'You stayed under budget.';
+  } else if (left !== null) {
+    recapSubtitle.textContent = `${formatWholePeso(-left)} over budget.`;
+  } else {
+    recapSubtitle.textContent = isCurrent ? "Here's how it's going." : "Here's how it went.";
+  }
+  recapBand.textContent = isCurrent ? '★ SO FAR ★' : '★ MONTH CLOSED ★';
+  recapTicket.setAttribute('aria-label', monthNameWithYear(month));
 
-  recapKept.textContent = formatBalance(kept);
+  // The big number. With a budget: what's left of it (or how far over), so it matches the
+  // "under budget" line above even in a month with no income logged. Without a budget: money
+  // in minus money out.
+  if (left !== null) {
+    recapKeptLabel.textContent = left >= 0 ? 'Left of budget' : 'Over budget';
+    recapKept.textContent = formatWholePeso(Math.abs(left));
+  } else {
+    recapKeptLabel.textContent = 'Kept';
+    recapKept.textContent = formatBalance(kept);
+  }
   recapBudget.hidden = budget === null;
   if (budget !== null) {
     recapBudgetFill.style.width = `${Math.min(spent / budget, 1) * 100}%`;
@@ -2024,7 +2051,9 @@ function showRecap(month) {
   }
   recapSums.textContent = `Earned ${formatWholePeso(earned)} · Spent ${formatWholePeso(spent)}`;
   recapMotto.textContent = todaysMotto();
-  recapStart.textContent = `Start ${monthName(currentMonth())}`;
+  // "Start December" only when it opens by itself at the start of a month; opened from the
+  // footer link, it just takes you back
+  recapStart.textContent = isCurrent || fromLink ? 'Back to the books' : `Start ${monthName(currentMonth())}`;
 
   // The disco ball only when the month went well: under budget, or (no budget) money kept
   const good = budget !== null ? spent <= budget : kept > 0;
@@ -2099,7 +2128,14 @@ function throwFlecks() {
 recapStart.addEventListener('click', () => recap.close());
 recap.addEventListener('close', function () {
   flecks.innerHTML = '';
-  addBtn.focus({ preventScroll: true });
+  // Back to where you came from: the footer link if you opened it, otherwise the Add button
+  (recapOpener ?? addBtn).focus({ preventScroll: true });
+});
+
+// The recap link in the footer: the recap for the month the screen shows (pick another month
+// with the pennant to see its recap again, e.g. how much of the budget was left)
+recapBtn.addEventListener('click', function () {
+  showRecap(filters.month, true);
 });
 
 // ===== 7. Events: react to what the user does =====
